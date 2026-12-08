@@ -22,7 +22,9 @@ import { getMovieDetail } from '@/api/chophim';
 import { imageUrl, resolveMediaUrl } from '@/api/config';
 import { EpisodeList } from '@/components/episode-list';
 import { SubtitleOverlay } from '@/components/subtitle-overlay';
+import { SubtitleSettingsSheet } from '@/components/subtitle-settings-sheet';
 import { formatDuration } from '@/lib/format';
+import { loadSubtitleStyle, saveSubtitleStyle, type SubtitleStyle } from '@/lib/subtitle-style';
 import { findCue, parseVtt, type SubtitleCue } from '@/lib/vtt';
 import { recordHistory } from '@/store/library';
 import { theme } from '@/theme';
@@ -184,6 +186,8 @@ export default function PlayerScreen() {
   const [subtitleEnabled, setSubtitleEnabled] = useState(true);
   const [subtitleLoading, setSubtitleLoading] = useState(false);
   const [subtitleError, setSubtitleError] = useState<string | null>(null);
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>(() => loadSubtitleStyle());
+  const [subtitleSheetOpen, setSubtitleSheetOpen] = useState(false);
   const [detail, setDetail] = useState<MovieDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -512,10 +516,28 @@ export default function PlayerScreen() {
     else player.play();
   }, [player]);
 
+  const changeSubtitleEnabled = useCallback(
+    (value: boolean) => {
+      setSubtitleEnabled(value);
+      if (!value) {
+        setCueText(null);
+        return;
+      }
+      // Update immediately when resuming control while the video is paused;
+      // timeUpdate only fires during playback.
+      setCueText(findCue(cues, player.currentTime)?.text ?? null);
+    },
+    [cues, player]
+  );
+
   const toggleSubtitles = useCallback(() => {
-    if (subtitleEnabled) setCueText(null);
-    setSubtitleEnabled((value) => !value);
-  }, [subtitleEnabled]);
+    changeSubtitleEnabled(!subtitleEnabled);
+  }, [changeSubtitleEnabled, subtitleEnabled]);
+
+  const updateSubtitleStyle = useCallback((next: SubtitleStyle) => {
+    setSubtitleStyle(next);
+    saveSubtitleStyle(next);
+  }, []);
 
   const retry = useCallback(() => {
     if (!source) return;
@@ -539,6 +561,9 @@ export default function PlayerScreen() {
   // failure shows what the CDN actually answered.
   const proxyDiagnostics = useMemo(() => {
     if (!playbackFailed) return '';
+    // Read the attempt counter so retrying re-checks the proxy even when the
+    // player status is still "error".
+    void loadAttempt;
     try {
       return (ChophimHls as { getDiagnostics?: () => string } | null)?.getDiagnostics?.() ?? '';
     } catch {
@@ -566,6 +591,16 @@ export default function PlayerScreen() {
   }
 
   const videoHeight = Math.min(width * (9 / 16), height * 0.58);
+  const subtitleTop =
+    subtitleStyle.position === 'low'
+      ? undefined
+      : subtitleStyle.position === 'mid'
+        ? (expanded ? height : videoHeight) * 0.42
+        : expanded
+          ? Math.max(insets.top + 64, height * 0.18)
+          : videoHeight * 0.16;
+  const subtitleBottom =
+    subtitleStyle.position === 'low' ? (expanded ? insets.bottom + 92 : 72) : undefined;
   const subtitleReady = cues.length > 0;
   const subtitleStatus = subtitleLoading
     ? 'Đang tải phụ đề…'
@@ -695,15 +730,13 @@ export default function PlayerScreen() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={subtitleEnabled ? 'Tắt phụ đề' : 'Bật phụ đề'}
-        accessibilityState={{ disabled: !subtitleReady }}
-        disabled={!subtitleReady}
-        onPress={toggleSubtitles}
+        accessibilityLabel="Tùy chỉnh phụ đề"
+        accessibilityHint="Mở cài đặt hiển thị phụ đề"
+        onPress={() => setSubtitleSheetOpen(true)}
         hitSlop={10}
         style={({ pressed }) => [
           styles.roundButton,
           subtitleReady && subtitleEnabled && styles.roundButtonActive,
-          !subtitleReady && styles.roundButtonDisabled,
           pressed && styles.pressed,
         ]}>
         <Text style={[styles.ccGlyph, subtitleReady && subtitleEnabled && styles.ccGlyphActive]}>
@@ -727,7 +760,12 @@ export default function PlayerScreen() {
             fullscreenOptions={{ enable: false }}
             allowsPictureInPicture={false}
           />
-          <SubtitleOverlay text={cueText} bottom={insets.bottom + 92} />
+          <SubtitleOverlay
+            text={cueText}
+            style={subtitleStyle}
+            top={subtitleTop}
+            bottom={subtitleBottom}
+          />
           {videoStatusOverlay}
 
           <View
@@ -762,15 +800,13 @@ export default function PlayerScreen() {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={subtitleEnabled ? 'Tắt phụ đề' : 'Bật phụ đề'}
-              accessibilityState={{ disabled: !subtitleReady }}
-              disabled={!subtitleReady}
-              onPress={toggleSubtitles}
+              accessibilityLabel="Tùy chỉnh phụ đề"
+              accessibilityHint="Mở cài đặt hiển thị phụ đề"
+              onPress={() => setSubtitleSheetOpen(true)}
               hitSlop={10}
               style={({ pressed }) => [
                 styles.floatingButton,
                 subtitleReady && subtitleEnabled && styles.roundButtonActive,
-                !subtitleReady && styles.roundButtonDisabled,
                 pressed && styles.pressed,
               ]}>
               <Text
@@ -796,7 +832,12 @@ export default function PlayerScreen() {
               fullscreenOptions={{ enable: false }}
               allowsPictureInPicture
             />
-            <SubtitleOverlay text={cueText} bottom={72} />
+            <SubtitleOverlay
+              text={cueText}
+              style={subtitleStyle}
+              top={subtitleTop}
+              bottom={subtitleBottom}
+            />
             {videoStatusOverlay}
           </View>
 
@@ -911,32 +952,42 @@ export default function PlayerScreen() {
                 </Text>
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={subtitleEnabled ? 'Tắt phụ đề' : 'Bật phụ đề'}
-                accessibilityState={{ disabled: !subtitleReady }}
-                disabled={!subtitleReady}
-                onPress={toggleSubtitles}
-                style={({ pressed }) => [
-                  styles.subtitleToggle,
-                  subtitleReady && subtitleEnabled && styles.subtitleToggleActive,
-                  !subtitleReady && styles.subtitleToggleDisabled,
-                  pressed && styles.pressed,
-                ]}>
-                <Text
-                  style={[
-                    styles.subtitleToggleText,
-                    subtitleReady && subtitleEnabled && styles.subtitleToggleTextActive,
+              <View style={styles.subtitleActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Tùy chỉnh hiển thị phụ đề"
+                  onPress={() => setSubtitleSheetOpen(true)}
+                  style={({ pressed }) => [styles.subtitleCustomize, pressed && styles.pressed]}>
+                  <Text style={styles.subtitleCustomizeText}>Tùy chỉnh</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={subtitleEnabled ? 'Tắt phụ đề' : 'Bật phụ đề'}
+                  accessibilityState={{ disabled: !subtitleReady }}
+                  disabled={!subtitleReady}
+                  onPress={toggleSubtitles}
+                  style={({ pressed }) => [
+                    styles.subtitleToggle,
+                    subtitleReady && subtitleEnabled && styles.subtitleToggleActive,
+                    !subtitleReady && styles.subtitleToggleDisabled,
+                    pressed && styles.pressed,
                   ]}>
-                  {subtitleEnabled && subtitleReady ? 'Đang bật' : 'Đang tắt'}
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[
+                      styles.subtitleToggleText,
+                      subtitleReady && subtitleEnabled && styles.subtitleToggleTextActive,
+                    ]}>
+                    {subtitleEnabled && subtitleReady ? 'Đang bật' : 'Đang tắt'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             <Text style={styles.note}>
               Tập tiếp theo sẽ tự phát khi tập hiện tại kết thúc. Bạn có thể chọn tập hoặc
-              server khác ngay tại đây. Phụ đề ngoài được hiển thị bởi ứng dụng nên vẫn hoạt
-              động khi xoay ngang.
+              server khác ngay tại đây. Chạm CC để chỉnh cỡ chữ, màu, nền và vị trí phụ đề;
+              kiểu hiển thị được ghi nhớ cho các tập sau.
             </Text>
           </ScrollView>
         </View>
@@ -999,6 +1050,16 @@ export default function PlayerScreen() {
           </View>
         </Modal>
       ) : null}
+
+      <SubtitleSettingsSheet
+        visible={subtitleSheetOpen}
+        onClose={() => setSubtitleSheetOpen(false)}
+        value={subtitleStyle}
+        onChange={updateSubtitleStyle}
+        enabled={subtitleEnabled}
+        onEnabledChange={changeSubtitleEnabled}
+        available={subtitleReady}
+      />
     </View>
   );
 }
@@ -1069,9 +1130,6 @@ const styles = StyleSheet.create({
   roundButtonActive: {
     backgroundColor: theme.colors.brandSoft,
     borderColor: theme.colors.brand,
-  },
-  roundButtonDisabled: {
-    opacity: 0.4,
   },
   roundGlyph: {
     color: theme.colors.white,
@@ -1362,6 +1420,24 @@ const styles = StyleSheet.create({
   },
   subtitleStatusError: {
     color: theme.colors.error,
+  },
+  subtitleActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  subtitleCustomize: {
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 7,
+    backgroundColor: theme.colors.brandSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.brand,
+  },
+  subtitleCustomizeText: {
+    color: theme.colors.brand,
+    fontSize: 11,
+    fontWeight: '700',
   },
   subtitleToggle: {
     borderRadius: theme.radius.pill,
