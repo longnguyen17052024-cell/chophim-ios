@@ -14,7 +14,7 @@ import { MovieGrid } from '@/components/movie-grid';
 import { RemoteImage } from '@/components/remote-image';
 import { SourceBadge } from '@/components/source-badge';
 import { EmptyState } from '@/components/state-views';
-import { useSource } from '@/context/source';
+import { useAccent, useSource } from '@/context/source';
 import { formatDuration } from '@/lib/format';
 import { buildPlayerHref } from '@/lib/player-params';
 import {
@@ -29,6 +29,7 @@ import type { AppSource } from '@/types/models';
 type Tab = 'favorites' | 'history';
 
 function HistoryRow({ entry, source }: { entry: HistoryEntry; source: AppSource }) {
+  const { accent } = useAccent();
   const progress =
     entry.duration > 0 ? Math.min(Math.max(entry.position / entry.duration, 0), 1) : 0;
   const resumePosition = progress > 0.95 ? 0 : entry.position;
@@ -79,7 +80,12 @@ function HistoryRow({ entry, source }: { entry: HistoryEntry; source: AppSource 
             {[entry.serverName, entry.episodeName].filter(Boolean).join(' • ')}
           </Text>
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${Math.round(progress * 100)}%`, backgroundColor: accent },
+              ]}
+            />
           </View>
           <Text style={styles.historyTime}>
             {progress > 0
@@ -103,6 +109,7 @@ function HistoryRow({ entry, source }: { entry: HistoryEntry; source: AppSource 
 
 export default function LibraryScreen() {
   const { source } = useSource();
+  const { accent } = useAccent();
   const hentaizet = source === 'hentaizet';
   const { favorites, history } = useLibrary(source);
   const [tab, setTab] = useState<Tab>('favorites');
@@ -123,7 +130,9 @@ export default function LibraryScreen() {
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.header}>
         <View style={styles.headerTop}>
-          <Text style={styles.kicker}>{hentaizet ? 'THƯ VIỆN · 18+' : 'THƯ VIỆN'}</Text>
+          <Text style={[styles.kicker, { color: accent }]}>
+            {hentaizet ? 'THƯ VIỆN · 18+' : 'THƯ VIỆN'}
+          </Text>
           <SourceBadge />
         </View>
         <Text style={styles.title}>
@@ -230,7 +239,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   kicker: {
-    color: theme.colors.brand,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,
@@ -350,7 +358,6 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: theme.colors.brand,
   },
   historyTime: {
     color: theme.colors.textFaint,

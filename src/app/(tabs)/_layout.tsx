@@ -1,17 +1,19 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
+import { useAccent } from '@/context/source';
 import { theme } from '@/theme';
 
 export default function TabsLayout() {
+  const { accent, accentSoft } = useAccent();
   return (
     <NativeTabs
-      tintColor={theme.colors.brand}
-      iconColor={{ default: theme.colors.textDim, selected: theme.colors.brand }}
+      tintColor={accent}
+      iconColor={{ default: theme.colors.textDim, selected: accent }}
       labelStyle={{
         color: theme.colors.textDim,
         selected: { color: theme.colors.text },
       }}
-      indicatorColor={theme.colors.brandSoft}>
+      indicatorColor={accentSoft}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon
           sf={{ default: 'house', selected: 'house.fill' }}

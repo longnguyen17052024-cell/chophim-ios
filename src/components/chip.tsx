@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
+import { useAccent } from '@/context/source';
 import { theme } from '@/theme';
 
 interface ChipProps {
@@ -9,6 +10,7 @@ interface ChipProps {
 }
 
 export function Chip({ label, active = false, onPress }: ChipProps) {
+  const { accent, onAccent } = useAccent();
   return (
     <Pressable
       accessibilityRole="button"
@@ -16,10 +18,10 @@ export function Chip({ label, active = false, onPress }: ChipProps) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
-        active && styles.chipActive,
+        active && { backgroundColor: accent, borderColor: accent },
         pressed && styles.pressed,
       ]}>
-      <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
+      <Text style={[styles.label, active && { color: onAccent }]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -35,17 +37,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
   },
-  chipActive: {
-    backgroundColor: theme.colors.brand,
-    borderColor: theme.colors.brand,
-  },
   label: {
     color: theme.colors.textDim,
     fontSize: 13,
     fontWeight: '600',
-  },
-  labelActive: {
-    color: theme.colors.onBrand,
   },
   pressed: {
     opacity: 0.72,

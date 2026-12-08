@@ -23,6 +23,7 @@ import { getMovieDetailForSource } from '@/api/source';
 import { EpisodeList } from '@/components/episode-list';
 import { SubtitleOverlay } from '@/components/subtitle-overlay';
 import { SubtitleSettingsSheet } from '@/components/subtitle-settings-sheet';
+import { useAccent } from '@/context/source';
 import { formatDuration } from '@/lib/format';
 import {
   hentaizetStreamId,
@@ -201,6 +202,7 @@ export default function PlayerScreen() {
     position: startPosition,
   } = playback;
   const hentaizet = playbackSource === 'hentaizet';
+  const { accent, accentSoft, onAccent } = useAccent();
 
   const isLandscape = width > height;
   const [expanded, setExpanded] = useState(isLandscape);
@@ -709,8 +711,12 @@ export default function PlayerScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={close}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-            <Text style={styles.primaryButtonText}>Quay lại</Text>
+            style={({ pressed }) => [
+              styles.primaryButton,
+              { backgroundColor: accent },
+              pressed && styles.pressed,
+            ]}>
+            <Text style={[styles.primaryButtonText, { color: onAccent }]}>Quay lại</Text>
           </Pressable>
         </View>
       </View>
@@ -758,7 +764,7 @@ export default function PlayerScreen() {
   const renderEpisodeBrowser = (contentWidth: number) =>
     detailLoading ? (
       <View style={styles.episodesStatusRow}>
-        <ActivityIndicator color={theme.colors.brand} size="small" />
+        <ActivityIndicator color={accent} size="small" />
         <Text style={styles.episodesStatus}>Đang tải danh sách tập…</Text>
       </View>
     ) : detailError ? (
@@ -768,7 +774,7 @@ export default function PlayerScreen() {
           accessibilityRole="button"
           onPress={() => setDetailReloadKey((value) => value + 1)}
           hitSlop={8}>
-          <Text style={styles.episodesRetry}>Thử lại</Text>
+          <Text style={[styles.episodesRetry, { color: accent }]}>Thử lại</Text>
         </Pressable>
       </View>
     ) : detail && detail.episodes.length > 0 ? (
@@ -796,8 +802,12 @@ export default function PlayerScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={retry}
-            style={({ pressed }) => [styles.videoRetryButton, pressed && styles.pressed]}>
-            <Text style={styles.videoRetryText}>Thử lại</Text>
+            style={({ pressed }) => [
+              styles.videoRetryButton,
+              { backgroundColor: accent },
+              pressed && styles.pressed,
+            ]}>
+            <Text style={[styles.videoRetryText, { color: onAccent }]}>Thử lại</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -868,10 +878,11 @@ export default function PlayerScreen() {
         hitSlop={10}
         style={({ pressed }) => [
           styles.roundButton,
-          subtitleReady && subtitleEnabled && styles.roundButtonActive,
+          subtitleReady && subtitleEnabled && { backgroundColor: accentSoft, borderColor: accent },
           pressed && styles.pressed,
         ]}>
-        <Text style={[styles.ccGlyph, subtitleReady && subtitleEnabled && styles.ccGlyphActive]}>
+        <Text
+          style={[styles.ccGlyph, subtitleReady && subtitleEnabled && { color: accent }]}>
           CC
         </Text>
       </Pressable>
@@ -938,13 +949,13 @@ export default function PlayerScreen() {
               hitSlop={10}
               style={({ pressed }) => [
                 styles.floatingButton,
-                subtitleReady && subtitleEnabled && styles.roundButtonActive,
+                subtitleReady && subtitleEnabled && { backgroundColor: accentSoft, borderColor: accent },
                 pressed && styles.pressed,
               ]}>
               <Text
                 style={[
                   styles.ccGlyph,
-                  subtitleReady && subtitleEnabled && styles.ccGlyphActive,
+                  subtitleReady && subtitleEnabled && { color: accent },
                 ]}>
                 CC
               </Text>
@@ -981,7 +992,9 @@ export default function PlayerScreen() {
             ]}>
             <View style={styles.infoHeader}>
               <View style={styles.infoTitleBlock}>
-                <Text style={styles.episodeLabel}>{episodeName || 'Đang phát'}</Text>
+                <Text style={[styles.episodeLabel, { color: accent }]}>
+                  {episodeName || 'Đang phát'}
+                </Text>
                 <Text style={styles.infoTitle} numberOfLines={2}>
                   {movieName}
                 </Text>
@@ -989,7 +1002,7 @@ export default function PlayerScreen() {
               </View>
 
               {startPosition > 0 ? (
-                <View style={styles.resumeBadge}>
+                <View style={[styles.resumeBadge, { backgroundColor: accentSoft }]}>
                   <Text style={styles.resumeBadgeText}>
                     Tiếp tục từ {formatDuration(startPosition)}
                   </Text>
@@ -1013,9 +1026,12 @@ export default function PlayerScreen() {
                 onPress={togglePlayback}
                 style={({ pressed }) => [
                   styles.playButton,
+                  { backgroundColor: accent },
                   pressed && styles.pressed,
                 ]}>
-                <Text style={styles.playGlyph}>{isPlaying ? '❚❚' : '▶'}</Text>
+                <Text style={[styles.playGlyph, { color: onAccent }]}>
+                  {isPlaying ? '❚❚' : '▶'}
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1058,8 +1074,12 @@ export default function PlayerScreen() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={retry}
-                  style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}>
-                  <Text style={styles.retryText}>Thử lại</Text>
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    { backgroundColor: accent },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Text style={[styles.retryText, { color: onAccent }]}>Thử lại</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -1089,8 +1109,12 @@ export default function PlayerScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Tùy chỉnh hiển thị phụ đề"
                   onPress={() => setSubtitleSheetOpen(true)}
-                  style={({ pressed }) => [styles.subtitleCustomize, pressed && styles.pressed]}>
-                  <Text style={styles.subtitleCustomizeText}>Tùy chỉnh</Text>
+                  style={({ pressed }) => [
+                    styles.subtitleCustomize,
+                    { backgroundColor: accentSoft, borderColor: accent },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Text style={[styles.subtitleCustomizeText, { color: accent }]}>Tùy chỉnh</Text>
                 </Pressable>
 
                 <Pressable
@@ -1101,14 +1125,15 @@ export default function PlayerScreen() {
                   onPress={toggleSubtitles}
                   style={({ pressed }) => [
                     styles.subtitleToggle,
-                    subtitleReady && subtitleEnabled && styles.subtitleToggleActive,
+                    subtitleReady &&
+                      subtitleEnabled && { backgroundColor: accentSoft, borderColor: accent },
                     !subtitleReady && styles.subtitleToggleDisabled,
                     pressed && styles.pressed,
                   ]}>
                   <Text
                     style={[
                       styles.subtitleToggleText,
-                      subtitleReady && subtitleEnabled && styles.subtitleToggleTextActive,
+                      subtitleReady && subtitleEnabled && { color: accent },
                     ]}>
                     {subtitleEnabled && subtitleReady ? 'Đang bật' : 'Đang tắt'}
                   </Text>
@@ -1259,10 +1284,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
   },
-  roundButtonActive: {
-    backgroundColor: theme.colors.brandSoft,
-    borderColor: theme.colors.brand,
-  },
   roundGlyph: {
     color: theme.colors.white,
     fontSize: 28,
@@ -1275,9 +1296,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0.4,
-  },
-  ccGlyphActive: {
-    color: theme.colors.brand,
   },
   listGlyph: {
     color: theme.colors.textDim,
@@ -1340,13 +1358,11 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.sm,
   },
   videoRetryButton: {
-    backgroundColor: theme.colors.brand,
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: 8,
   },
   videoRetryText: {
-    color: theme.colors.onBrand,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1375,7 +1391,6 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   episodeLabel: {
-    color: theme.colors.brand,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.4,
@@ -1395,7 +1410,6 @@ const styles = StyleSheet.create({
   },
   resumeBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: theme.colors.brandSoft,
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: 5,
@@ -1438,10 +1452,8 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.brand,
   },
   playGlyph: {
-    color: theme.colors.onBrand,
     fontSize: 15,
     fontWeight: '900',
     letterSpacing: -0.5,
@@ -1470,13 +1482,11 @@ const styles = StyleSheet.create({
   retryButton: {
     alignSelf: 'flex-start',
     marginTop: theme.spacing.xs,
-    backgroundColor: theme.colors.brand,
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: 7,
   },
   retryText: {
-    color: theme.colors.onBrand,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1524,7 +1534,6 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.sm,
   },
   episodesRetry: {
-    color: theme.colors.brand,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1562,12 +1571,9 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: 7,
-    backgroundColor: theme.colors.brandSoft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.brand,
   },
   subtitleCustomizeText: {
-    color: theme.colors.brand,
     fontSize: 11,
     fontWeight: '700',
   },
@@ -1579,10 +1585,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
   },
-  subtitleToggleActive: {
-    backgroundColor: theme.colors.brandSoft,
-    borderColor: theme.colors.brand,
-  },
   subtitleToggleDisabled: {
     opacity: 0.45,
   },
@@ -1590,9 +1592,6 @@ const styles = StyleSheet.create({
     color: theme.colors.textDim,
     fontSize: 11,
     fontWeight: '700',
-  },
-  subtitleToggleTextActive: {
-    color: theme.colors.brand,
   },
   note: {
     color: theme.colors.textFaint,
@@ -1620,13 +1619,11 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     marginTop: theme.spacing.sm,
-    backgroundColor: theme.colors.brand,
     paddingHorizontal: theme.spacing.xl,
     paddingVertical: theme.spacing.md,
     borderRadius: theme.radius.pill,
   },
   primaryButtonText: {
-    color: theme.colors.onBrand,
     fontSize: 14,
     fontWeight: '700',
   },

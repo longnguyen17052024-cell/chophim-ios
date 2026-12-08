@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
+import { sourceAccents, type AccentTokens } from '@/theme';
 import type { AppSource } from '@/types/models';
 
 interface SourceContextValue {
@@ -30,4 +31,10 @@ export function SourceProvider({
 
 export function useSource() {
   return useContext(SourceContext);
+}
+
+/** Accent palette for the active source (gold for Chophim, red for Hentaizet). */
+export function useAccent(): AccentTokens {
+  const { source } = useContext(SourceContext);
+  return sourceAccents[source];
 }

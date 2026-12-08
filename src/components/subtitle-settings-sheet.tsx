@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Chip } from '@/components/chip';
 import { SubtitleOverlay } from '@/components/subtitle-overlay';
+import { useAccent } from '@/context/source';
 import {
   DEFAULT_SUBTITLE_STYLE,
   SUBTITLE_BOXES,
@@ -45,6 +46,7 @@ interface ToggleRowProps {
 }
 
 function ToggleRow({ label, hint, value, onChange, disabled = false }: ToggleRowProps) {
+  const { accent } = useAccent();
   return (
     <View style={styles.toggleRow}>
       <View style={styles.toggleText}>
@@ -56,7 +58,7 @@ function ToggleRow({ label, hint, value, onChange, disabled = false }: ToggleRow
         disabled={disabled}
         value={value}
         onValueChange={onChange}
-        trackColor={{ false: theme.colors.surfaceHigh, true: theme.colors.brand }}
+        trackColor={{ false: theme.colors.surfaceHigh, true: accent }}
         thumbColor={theme.colors.white}
         ios_backgroundColor={theme.colors.surfaceHigh}
       />

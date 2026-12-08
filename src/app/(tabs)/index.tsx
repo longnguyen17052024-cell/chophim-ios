@@ -12,13 +12,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getHomeForSource } from '@/api/source';
-import { brandLogo } from '@/assets';
+import { brandLogo, hentaizetLogo } from '@/assets';
 import { Chip } from '@/components/chip';
 import { HeroCarousel } from '@/components/hero-carousel';
 import { MovieRail } from '@/components/movie-rail';
 import { SourceBadge } from '@/components/source-badge';
 import { ErrorView, LoadingView } from '@/components/state-views';
-import { useSource } from '@/context/source';
+import { useAccent, useSource } from '@/context/source';
 import { theme } from '@/theme';
 import type { HomeResponse } from '@/types/models';
 
@@ -75,6 +75,7 @@ function openBrowse(target: BrowseTarget) {
 
 export default function HomeScreen() {
   const { source } = useSource();
+  const { accent } = useAccent();
   const hentaizet = source === 'hentaizet';
   const [data, setData] = useState<HomeResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,7 +116,13 @@ export default function HomeScreen() {
         <View style={styles.brandRow}>
           {hentaizet ? (
             <View style={styles.hentaiBrand}>
-              <Text style={styles.hentaiWordmark}>HENTAIZET</Text>
+              <Image
+                source={hentaizetLogo}
+                style={styles.hentaiLogoTile}
+                contentFit="contain"
+                accessibilityLabel="Hentaizet"
+              />
+              <Text style={[styles.hentaiWordmark, { color: accent }]}>HENTAIZET</Text>
               <View style={styles.adultBadge}>
                 <Text style={styles.adultText}>18+</Text>
               </View>
@@ -154,7 +161,7 @@ export default function HomeScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => load('refresh')}
-              tintColor={theme.colors.brand}
+              tintColor={accent}
             />
           }>
           <HeroCarousel movies={data.hero} />
@@ -209,8 +216,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: theme.spacing.sm,
   },
+  hentaiLogoTile: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: theme.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 75, 43, 0.45)',
+    overflow: 'hidden',
+  },
   hentaiWordmark: {
-    color: theme.colors.gold,
     fontSize: 20,
     fontWeight: '900',
     letterSpacing: 2,

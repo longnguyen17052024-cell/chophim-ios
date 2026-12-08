@@ -20,7 +20,7 @@ import { Chip } from '@/components/chip';
 import { MovieGrid } from '@/components/movie-grid';
 import { SourceBadge } from '@/components/source-badge';
 import { EmptyState, ErrorView } from '@/components/state-views';
-import { useSource } from '@/context/source';
+import { useAccent, useSource } from '@/context/source';
 import { theme } from '@/theme';
 import type { Movie, Term } from '@/types/models';
 
@@ -130,6 +130,7 @@ function FilterRow({
 
 export default function BrowseScreen() {
   const { source } = useSource();
+  const { accent } = useAccent();
   const hentaizet = source === 'hentaizet';
   const params = useLocalSearchParams<{
     title?: string;
@@ -327,7 +328,9 @@ export default function BrowseScreen() {
     <View style={styles.header}>
       <View style={styles.titleRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.kicker}>{hentaizet ? 'KHÁM PHÁ · 18+' : 'KHÁM PHÁ'}</Text>
+          <Text style={[styles.kicker, { color: accent }]}>
+            {hentaizet ? 'KHÁM PHÁ · 18+' : 'KHÁM PHÁ'}
+          </Text>
           <Text style={styles.title}>{heading}</Text>
         </View>
         <View style={styles.headerActions}>
@@ -396,7 +399,7 @@ export default function BrowseScreen() {
 
   const empty = loading ? (
     <View style={styles.emptyLoading}>
-      <ActivityIndicator color={theme.colors.brand} size="large" />
+      <ActivityIndicator color={accent} size="large" />
     </View>
   ) : (
     <EmptyState
@@ -413,7 +416,7 @@ export default function BrowseScreen() {
 
   const footer =
     loadingMore ? (
-      <ActivityIndicator color={theme.colors.brand} style={styles.footer} />
+      <ActivityIndicator color={accent} style={styles.footer} />
     ) : movies.length > 0 && page >= totalPages ? (
       <Text style={styles.end}>Đã hết phim</Text>
     ) : (
@@ -466,7 +469,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   kicker: {
-    color: theme.colors.brand,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,

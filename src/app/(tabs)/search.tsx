@@ -15,7 +15,7 @@ import { Chip } from '@/components/chip';
 import { MovieGrid } from '@/components/movie-grid';
 import { SourceBadge } from '@/components/source-badge';
 import { EmptyState, ErrorView } from '@/components/state-views';
-import { useSource } from '@/context/source';
+import { useAccent, useSource } from '@/context/source';
 import {
   clearRecentSearches,
   pushRecentSearch,
@@ -29,6 +29,7 @@ const HENTAIZET_POPULAR = ['Shusaku', 'Otaku', 'Yuri', 'NTR', 'Milf', 'Học đ�
 
 export default function SearchScreen() {
   const { source } = useSource();
+  const { accent } = useAccent();
   const hentaizet = source === 'hentaizet';
   const { recentSearches } = useLibrary();
   const [query, setQuery] = useState('');
@@ -80,7 +81,7 @@ export default function SearchScreen() {
   };
 
   const empty = loading ? (
-    <ActivityIndicator color={theme.colors.brand} style={styles.loading} size="large" />
+    <ActivityIndicator color={accent} style={styles.loading} size="large" />
   ) : error ? (
     <ErrorView message={error} />
   ) : searched ? (
@@ -125,7 +126,7 @@ export default function SearchScreen() {
       </View>
 
       <View style={styles.tipBox}>
-        <Text style={styles.tipTitle}>Mẹo nhỏ</Text>
+        <Text style={[styles.tipTitle, { color: accent }]}>Mẹo nhỏ</Text>
         <Text style={styles.tipText}>
           {hentaizet
             ? 'Tìm theo tên phim hoặc thể loại. Kết quả 18+ được tách riêng khỏi thư viện Chophim.'
@@ -139,7 +140,9 @@ export default function SearchScreen() {
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.header}>
         <View style={styles.headerTop}>
-          <Text style={styles.kicker}>{hentaizet ? 'TÌM KIẾM · 18+' : 'TÌM KIẾM'}</Text>
+          <Text style={[styles.kicker, { color: accent }]}>
+            {hentaizet ? 'TÌM KIẾM · 18+' : 'TÌM KIẾM'}
+          </Text>
           <SourceBadge />
         </View>
         <Text style={styles.title}>
@@ -203,7 +206,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   kicker: {
-    color: theme.colors.brand,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,
@@ -288,7 +290,6 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderSoft,
   },
   tipTitle: {
-    color: theme.colors.gold,
     fontSize: 13,
     fontWeight: '800',
   },

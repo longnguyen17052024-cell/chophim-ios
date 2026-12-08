@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { brandLogo } from '@/assets';
-import { theme } from '@/theme';
+import { brandLogo, hentaizetLogo } from '@/assets';
+import { sourceAccents, theme } from '@/theme';
 import type { AppSource } from '@/types/models';
 
 export function LaunchChooser({
@@ -116,13 +116,23 @@ export function LaunchChooser({
           style={({ pressed }) => [styles.card, styles.hentaiCard, pressed && styles.pressed]}>
           <View style={styles.cardTop}>
             <View style={styles.wordmarkBlock}>
+              <View style={styles.hentaiLogoTile}>
+                <Image
+                  source={hentaizetLogo}
+                  style={styles.hentaiLogo}
+                  contentFit="contain"
+                  accessibilityLabel="Hentaizet"
+                />
+              </View>
               <Text style={styles.wordmark}>HENTAIZET</Text>
               <View style={styles.adultBadge}>
                 <Text style={styles.adultBadgeText}>18+</Text>
               </View>
             </View>
-            <View style={styles.cardChevron}>
-              <Text style={styles.cardChevronText}>›</Text>
+            <View style={[styles.cardChevron, styles.cardChevronHentaizet]}>
+              <Text style={[styles.cardChevronText, { color: sourceAccents.hentaizet.accent }]}>
+                ›
+              </Text>
             </View>
           </View>
           <Text style={styles.cardTitle}>Hentaizet</Text>
@@ -202,8 +212,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(250, 204, 21, 0.06)',
   },
   hentaiCard: {
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+    borderColor: 'rgba(255, 75, 43, 0.42)',
+    backgroundColor: 'rgba(255, 75, 43, 0.07)',
   },
   cardTop: {
     flexDirection: 'row',
@@ -221,10 +231,24 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   wordmark: {
-    color: theme.colors.gold,
+    color: sourceAccents.hentaizet.accent,
     fontSize: 22,
     fontWeight: '900',
     letterSpacing: 2.2,
+  },
+  hentaiLogoTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    backgroundColor: theme.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 75, 43, 0.45)',
+    overflow: 'hidden',
+  },
+  hentaiLogo: {
+    width: 34,
+    height: 34,
+    margin: 3,
   },
   adultBadge: {
     borderRadius: theme.radius.sm,
@@ -253,6 +277,11 @@ const styles = StyleSheet.create({
     fontSize: 25,
     lineHeight: 27,
     marginTop: -2,
+  },
+  cardChevronHentaizet: {
+    backgroundColor: 'rgba(255, 75, 43, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 75, 43, 0.35)',
   },
   cardTitle: {
     color: theme.colors.text,
@@ -344,13 +373,13 @@ const styles = StyleSheet.create({
   },
   confirmButton: {
     marginTop: theme.spacing.lg,
-    backgroundColor: theme.colors.brand,
+    backgroundColor: sourceAccents.hentaizet.accent,
     borderRadius: theme.radius.pill,
     paddingVertical: 15,
     alignItems: 'center',
   },
   confirmButtonText: {
-    color: theme.colors.onBrand,
+    color: sourceAccents.hentaizet.onAccent,
     fontSize: 15,
     fontWeight: '900',
   },

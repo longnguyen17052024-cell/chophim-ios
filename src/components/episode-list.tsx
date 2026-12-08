@@ -9,6 +9,7 @@ import {
 
 import { resolveMediaUrl } from '@/api/config';
 import { Chip } from '@/components/chip';
+import { useAccent } from '@/context/source';
 import { theme } from '@/theme';
 import type { Episode, ServerGroup } from '@/types/models';
 
@@ -39,6 +40,7 @@ export function EpisodeList({
   contentWidth,
 }: EpisodeListProps) {
   const { width } = useWindowDimensions();
+  const { accent, accentSoft } = useAccent();
   const resolvedServerIndex = groups[serverIndex] ? serverIndex : 0;
   const server = groups[resolvedServerIndex];
   const episodes = server?.server_data ?? [];
@@ -94,12 +96,12 @@ export function EpisodeList({
                 style={({ pressed }) => [
                   styles.episode,
                   { width: episodeWidth },
-                  active && styles.episodeActive,
+                  active && { backgroundColor: accentSoft, borderColor: accent },
                   disabled && styles.episodeDisabled,
                   pressed && styles.pressed,
                 ]}>
                 <Text
-                  style={[styles.episodeText, active && styles.episodeTextActive]}
+                  style={[styles.episodeText, active && { color: accent }]}
                   numberOfLines={1}>
                   {episode.name}
                 </Text>
@@ -138,10 +140,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
   },
-  episodeActive: {
-    backgroundColor: theme.colors.brandSoft,
-    borderColor: theme.colors.brand,
-  },
   episodeDisabled: {
     opacity: 0.35,
   },
@@ -150,9 +148,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
-  },
-  episodeTextActive: {
-    color: theme.colors.brand,
   },
   empty: {
     color: theme.colors.textDim,

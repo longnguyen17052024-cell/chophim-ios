@@ -21,7 +21,7 @@ import { useSource } from '@/context/source';
 import { formatCompactNumber, formatDuration, stripHtml } from '@/lib/format';
 import { buildPlayerHref } from '@/lib/player-params';
 import { toggleFavorite, useLibrary } from '@/store/library';
-import { theme } from '@/theme';
+import { sourceAccents, theme } from '@/theme';
 import type {
   AppSource,
   Episode,
@@ -58,6 +58,7 @@ export default function MovieDetailScreen() {
       ? params.source
       : contextSource;
   const hentaizet = source === 'hentaizet';
+  const { accent, accentSoft, onAccent } = sourceAccents[source];
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
@@ -301,7 +302,7 @@ export default function MovieDetailScreen() {
                   </View>
                 ) : null}
                 {movie.episode_current ? (
-                  <View style={styles.episodePill}>
+                  <View style={[styles.episodePill, { backgroundColor: accentSoft }]}>
                     <Text style={styles.episodePillText} numberOfLines={1}>
                       {movie.episode_current}
                     </Text>
@@ -315,9 +316,13 @@ export default function MovieDetailScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={playPrimary}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-              <Text style={styles.primaryGlyph}>▶</Text>
-              <Text style={styles.primaryText}>Phát</Text>
+              style={({ pressed }) => [
+                styles.primaryButton,
+                { backgroundColor: accent },
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.primaryGlyph, { color: onAccent }]}>▶</Text>
+              <Text style={[styles.primaryText, { color: onAccent }]}>Phát</Text>
             </Pressable>
 
             <Pressable
@@ -326,10 +331,10 @@ export default function MovieDetailScreen() {
               onPress={() => toggleFavorite(movie)}
               style={({ pressed }) => [
                 styles.iconButton,
-                saved && styles.iconButtonSaved,
+                saved && { backgroundColor: accentSoft, borderColor: accent },
                 pressed && styles.pressed,
               ]}>
-              <Text style={[styles.iconGlyph, saved && styles.iconGlyphSaved]}>
+              <Text style={[styles.iconGlyph, saved && { color: accent }]}>
                 {saved ? '♥' : '♡'}
               </Text>
             </Pressable>
@@ -347,7 +352,7 @@ export default function MovieDetailScreen() {
                   {formatDuration(resume.position)}
                 </Text>
               </View>
-              <Text style={styles.resumeGlyph}>▶</Text>
+              <Text style={[styles.resumeGlyph, { color: accent }]}>▶</Text>
             </Pressable>
           ) : null}
 
@@ -362,7 +367,9 @@ export default function MovieDetailScreen() {
                   accessibilityRole="button"
                   onPress={() => setExpanded((value) => !value)}
                   hitSlop={8}>
-                  <Text style={styles.moreText}>{expanded ? 'Thu gọn' : 'Xem thêm'}</Text>
+                  <Text style={[styles.moreText, { color: accent }]}>
+                    {expanded ? 'Thu gọn' : 'Xem thêm'}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -554,7 +561,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   episodePill: {
-    backgroundColor: theme.colors.brandSoft,
     borderRadius: theme.radius.sm,
     paddingHorizontal: 7,
     paddingVertical: 3,
@@ -576,16 +582,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: theme.colors.brand,
     borderRadius: theme.radius.md,
     paddingVertical: 13,
   },
   primaryGlyph: {
-    color: theme.colors.onBrand,
     fontSize: 12,
   },
   primaryText: {
-    color: theme.colors.onBrand,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -598,17 +601,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
   },
-  iconButtonSaved: {
-    backgroundColor: theme.colors.brandSoft,
-    borderColor: theme.colors.brand,
-  },
   iconGlyph: {
     color: theme.colors.text,
     fontSize: 22,
     lineHeight: 24,
-  },
-  iconGlyphSaved: {
-    color: theme.colors.brand,
   },
   resumeButton: {
     flexDirection: 'row',
@@ -635,7 +631,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   resumeGlyph: {
-    color: theme.colors.brand,
     fontSize: 14,
   },
   descriptionBlock: {
@@ -653,7 +648,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   moreText: {
-    color: theme.colors.brand,
     fontSize: 13,
     fontWeight: '700',
   },

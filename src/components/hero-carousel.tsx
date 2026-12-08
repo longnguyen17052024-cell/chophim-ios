@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { RemoteImage } from '@/components/remote-image';
+import { useAccent } from '@/context/source';
 import { movieMeta } from '@/lib/format';
 import { toggleFavorite, useLibrary } from '@/store/library';
 import { heroGradient, theme } from '@/theme';
@@ -22,6 +23,7 @@ export function HeroCarousel({ movies }: { movies: Movie[] }) {
   const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const { favorites } = useLibrary();
+  const { accent, onAccent } = useAccent();
   const listRef = useRef<FlatList<Movie>>(null);
 
   const height = Math.min(Math.max(width * 1.05, 440), 620);
@@ -101,9 +103,13 @@ export function HeroCarousel({ movies }: { movies: Movie[] }) {
                     accessibilityRole="button"
                     accessibilityLabel={`Xem ${item.name}`}
                     onPress={() => openMovie(item)}
-                    style={({ pressed }) => [styles.playButton, pressed && styles.pressed]}>
-                    <Text style={styles.playGlyph}>▶</Text>
-                    <Text style={styles.playText}>Phát</Text>
+                    style={({ pressed }) => [
+                      styles.playButton,
+                      { backgroundColor: accent },
+                      pressed && styles.pressed,
+                    ]}>
+                    <Text style={[styles.playGlyph, { color: onAccent }]}>▶</Text>
+                    <Text style={[styles.playText, { color: onAccent }]}>Phát</Text>
                   </Pressable>
 
                   <Pressable
@@ -123,7 +129,10 @@ export function HeroCarousel({ movies }: { movies: Movie[] }) {
       {items.length > 1 ? (
         <View style={styles.dots} pointerEvents="none">
           {items.map((movie, dotIndex) => (
-            <View key={movie.slug} style={[styles.dot, dotIndex === index && styles.dotActive]} />
+            <View
+              key={movie.slug}
+              style={[styles.dot, dotIndex === index && [styles.dotActive, { backgroundColor: accent }]]}
+            />
           ))}
         </View>
       ) : null}
@@ -169,17 +178,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    backgroundColor: theme.colors.brand,
     borderRadius: theme.radius.sm,
     paddingHorizontal: 22,
     paddingVertical: 11,
   },
   playGlyph: {
-    color: theme.colors.onBrand,
     fontSize: 13,
   },
   playText: {
-    color: theme.colors.onBrand,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -216,7 +222,6 @@ const styles = StyleSheet.create({
   },
   dotActive: {
     width: 18,
-    backgroundColor: theme.colors.brand,
   },
   pressed: {
     opacity: 0.75,

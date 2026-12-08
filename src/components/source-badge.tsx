@@ -1,6 +1,8 @@
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { useSource } from '@/context/source';
+import { hentaizetLogo } from '@/assets';
+import { useAccent, useSource } from '@/context/source';
 import { theme } from '@/theme';
 
 /**
@@ -9,6 +11,7 @@ import { theme } from '@/theme';
  */
 export function SourceBadge({ style }: { style?: StyleProp<ViewStyle> }) {
   const { source, showChooser } = useSource();
+  const { accent } = useAccent();
   const adult = source === 'hentaizet';
 
   return (
@@ -20,7 +23,17 @@ export function SourceBadge({ style }: { style?: StyleProp<ViewStyle> }) {
       onPress={showChooser}
       hitSlop={8}
       style={({ pressed }) => [styles.badge, style, pressed && styles.pressed]}>
-      <Text style={styles.wordmark}>{adult ? 'HENTAIZET' : 'CHOPHIM'}</Text>
+      <Text style={[styles.wordmark, { color: accent }]}>
+        {adult ? 'HENTAIZET' : 'CHOPHIM'}
+      </Text>
+      {adult ? (
+        <Image
+          source={hentaizetLogo}
+          style={styles.logoTile}
+          contentFit="contain"
+          accessibilityLabel="Hentaizet"
+        />
+      ) : null}
       {adult ? (
         <View style={styles.adultBadge}>
           <Text style={styles.adultText}>18+</Text>
@@ -45,10 +58,18 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   wordmark: {
-    color: theme.colors.gold,
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.2,
+  },
+  logoTile: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+    backgroundColor: theme.colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 75, 43, 0.45)',
+    overflow: 'hidden',
   },
   adultBadge: {
     borderRadius: 4,

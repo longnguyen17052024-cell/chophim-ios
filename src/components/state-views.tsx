@@ -2,18 +2,21 @@ import { Image } from 'expo-image';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { brandMark } from '@/assets';
+import { useAccent } from '@/context/source';
 import { theme } from '@/theme';
 
 export function LoadingView({ label }: { label?: string }) {
+  const { accent } = useAccent();
   return (
     <View style={styles.center}>
-      <ActivityIndicator color={theme.colors.brand} size="large" />
+      <ActivityIndicator color={accent} size="large" />
       {label ? <Text style={styles.dim}>{label}</Text> : null}
     </View>
   );
 }
 
 export function ErrorView({ message, onRetry }: { message?: string; onRetry?: () => void }) {
+  const { accent, onAccent } = useAccent();
   return (
     <View style={styles.center}>
       <Text style={styles.emoji}>⚠️</Text>
@@ -23,8 +26,8 @@ export function ErrorView({ message, onRetry }: { message?: string; onRetry?: ()
         <Pressable
           accessibilityRole="button"
           onPress={onRetry}
-          style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-          <Text style={styles.buttonText}>Thử lại</Text>
+          style={({ pressed }) => [styles.button, { backgroundColor: accent }, pressed && styles.pressed]}>
+          <Text style={[styles.buttonText, { color: onAccent }]}>Thử lại</Text>
         </Pressable>
       ) : null}
     </View>
@@ -39,6 +42,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({ title, message, actionLabel, onAction }: EmptyStateProps) {
+  const { accent, onAccent } = useAccent();
   return (
     <View style={styles.center}>
       <Image source={brandMark} style={styles.mark} contentFit="contain" />
@@ -48,8 +52,8 @@ export function EmptyState({ title, message, actionLabel, onAction }: EmptyState
         <Pressable
           accessibilityRole="button"
           onPress={onAction}
-          style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-          <Text style={styles.buttonText}>{actionLabel}</Text>
+          style={({ pressed }) => [styles.button, { backgroundColor: accent }, pressed && styles.pressed]}>
+          <Text style={[styles.buttonText, { color: onAccent }]}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -87,13 +91,11 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: theme.spacing.sm,
-    backgroundColor: theme.colors.brand,
     paddingHorizontal: theme.spacing.xl,
     paddingVertical: theme.spacing.md,
     borderRadius: theme.radius.pill,
   },
   buttonText: {
-    color: theme.colors.onBrand,
     fontSize: 14,
     fontWeight: '700',
   },
