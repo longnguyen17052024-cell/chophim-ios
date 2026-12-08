@@ -39,13 +39,23 @@ final class ChophimHlsLocalServer {
 
   private init() {}
 
-  private func record(method: String, status: Int, url: URL, error: Error?, variant: Int?) {
+  private func record(
+    method: String,
+    status: Int,
+    url: URL,
+    error: Error?,
+    variant: Int? = nil,
+    note: String? = nil
+  ) {
     var line = "\(method) \(status) \(url.host ?? "?")/\(url.lastPathComponent)"
     if let variant {
       line += " [h\(variant)]"
     }
     if let error {
       line += " err=\((error as NSError).code)"
+    }
+    if let note {
+      line += " · " + note
     }
     stateLock.lock()
     recentRequests.append(line)
@@ -547,6 +557,23 @@ final class ChophimHlsLocalServer {
         }
 
         var payload = data ?? Data()
+        if range == nil {
+          let (cleaned, dropped) = Self.stripTSTrailer(
+            kind: kind,
+            status: httpResponse.statusCode,
+            payload: payload
+          )
+          if dropped > 0 {
+            payload = cleaned
+            self.record(
+              method: "GET",
+              status: httpResponse.statusCode,
+              url: originalURL,
+              error: nil,
+              note: "cắt \(dropped)B đuôi PNG thừa (còn \(payload.count)B TS)"
+            )
+          }
+        }
         var status = httpResponse.statusCode
         var contentRange = httpResponse.value(forHTTPHeaderField: "Content-Range")
         var totalLength = self.totalLength(
@@ -786,6 +813,36 @@ final class ChophimHlsLocalServer {
     default:
       return response?.mimeType ?? "application/octet-stream"
     }
+  }
+
+  /// Một số CDN (edge Loadvid của Hentaizet) ghi segment MPEG-TS kèm theo một
+  /// "đuôi" PNG giả (~129 byte, kết thúc bằng chunk `IEND` + CRC) sau packet
+  /// 188-byte cuối cùng để object store có thể serve file như một hình ảnh.
+  /// hls.js bỏ qua phần thừa này, nhưng demuxer TS của AVFoundation từ chối
+  /// trọn item (CoreMediaErrorDomain "fswO" / 1718449215). Cắt dữ liệu TS về
+  /// ranh giới packet cuối. Trả về (dữ liệu đã cắt, số byte đuôi bị bỏ).
+  private static func stripTSTrailer(
+    kind: String,
+    status: Int,
+    payload: Data
+  ) -> (data: Data, dropped: Int) {
+    guard
+      kind == "segment",
+      status == 200,
+      payload.count > 188,
+      payload.count % 188 != 0,
+      payload.first == 0x47
+    else {
+      return (payload, 0)
+    }
+    // Dòng TS thật gồm các packet 188-byte liên tiếp: vài cửa sổ đầu phải
+    // trúng byte đồng bộ. Nếu không khớp thì không đụng vào dữ liệu này.
+    for offset in stride(from: 0, to: Swift.min(payload.count, 188 * 5), by: 188)
+    where payload[offset] != 0x47 {
+      return (payload, 0)
+    }
+    let kept = payload.count - payload.count % 188
+    return (payload.prefix(kept), payload.count - kept)
   }
 
   private func parseRequest(_ data: Data) -> Request? {
