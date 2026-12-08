@@ -34,7 +34,10 @@ export function HeroCarousel({ movies }: { movies: Movie[] }) {
   };
 
   const openMovie = (movie: Movie) =>
-    router.push({ pathname: '/movie/[slug]', params: { slug: movie.slug } });
+    router.push({
+      pathname: '/movie/[slug]',
+      params: { slug: movie.slug, ...(movie.source ? { source: movie.source } : {}) },
+    });
 
   return (
     <View style={{ height }}>
@@ -53,7 +56,11 @@ export function HeroCarousel({ movies }: { movies: Movie[] }) {
           index: itemIndex,
         })}
         renderItem={({ item }) => {
-          const saved = favorites.some((movie) => movie.slug === item.slug);
+          const saved = favorites.some(
+            (movie) =>
+              movie.slug === item.slug &&
+              (movie.source ?? 'chophim') === (item.source ?? 'chophim')
+          );
 
           return (
             <View style={{ width, height }}>

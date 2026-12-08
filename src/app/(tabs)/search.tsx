@@ -10,10 +10,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { searchMovies } from '@/api/chophim';
+import { searchForSource } from '@/api/source';
 import { Chip } from '@/components/chip';
 import { MovieGrid } from '@/components/movie-grid';
+import { SourceBadge } from '@/components/source-badge';
 import { EmptyState, ErrorView } from '@/components/state-views';
+import { useSource } from '@/context/source';
 import {
   clearRecentSearches,
   pushRecentSearch,
@@ -23,8 +25,11 @@ import { theme } from '@/theme';
 import type { Movie } from '@/types/models';
 
 const POPULAR = ['Avatar', 'One Piece', 'Deadpool', 'Conan', 'Dune', 'Squid Game', 'Mai'];
+const HENTAIZET_POPULAR = ['Shusaku', 'Otaku', 'Yuri', 'NTR', 'Milf', 'Học đường', 'Classic'];
 
 export default function SearchScreen() {
+  const { source } = useSource();
+  const hentaizet = source === 'hentaizet';
   const { recentSearches } = useLibrary();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Movie[]>([]);
@@ -49,7 +54,7 @@ export default function SearchScreen() {
 
     const timer = setTimeout(async () => {
       try {
-        const response = await searchMovies(trimmed);
+        const response = await searchForSource(source, trimmed);
         if (cancelled) return;
         setResults(response.items ?? []);
         setSearched(true);
@@ -67,7 +72,7 @@ export default function SearchScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmed]);
+  }, [source, trimmed]);
 
   const chooseSuggestion = (value: string) => {
     setQuery(value);
@@ -113,7 +118,7 @@ export default function SearchScreen() {
       <View style={styles.group}>
         <Text style={styles.groupTitle}>Được tìm nhiều</Text>
         <View style={styles.chips}>
-          {POPULAR.map((item) => (
+          {(hentaizet ? HENTAIZET_POPULAR : POPULAR).map((item) => (
             <Chip key={item} label={item} onPress={() => chooseSuggestion(item)} />
           ))}
         </View>
@@ -122,7 +127,9 @@ export default function SearchScreen() {
       <View style={styles.tipBox}>
         <Text style={styles.tipTitle}>Mẹo nhỏ</Text>
         <Text style={styles.tipText}>
-          Bạn có thể tìm theo tên phim, tên gốc hoặc viết tắt. Ví dụ “avt”, “opp”, “dune”.
+          {hentaizet
+            ? 'Tìm theo tên phim hoặc thể loại. Kết quả 18+ được tách riêng khỏi thư viện Chophim.'
+            : 'Bạn có thể tìm theo tên phim, tên gốc hoặc viết tắt. Ví dụ “avt”, “opp”, “dune”.'}
         </Text>
       </View>
     </ScrollView>
@@ -131,15 +138,20 @@ export default function SearchScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.header}>
-        <Text style={styles.kicker}>TÌM KIẾM</Text>
-        <Text style={styles.title}>Bạn muốn xem gì?</Text>
+        <View style={styles.headerTop}>
+          <Text style={styles.kicker}>{hentaizet ? 'TÌM KIẾM · 18+' : 'TÌM KIẾM'}</Text>
+          <SourceBadge />
+        </View>
+        <Text style={styles.title}>
+          {hentaizet ? 'Tìm phim Hentaizet' : 'Bạn muốn xem gì?'}
+        </Text>
 
         <View style={styles.inputWrap}>
           <Text style={styles.searchGlyph}>⌕</Text>
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Tên phim, tên gốc…"
+            placeholder={hentaizet ? 'Tên phim 18+…' : 'Tên phim, tên gốc…'}
             placeholderTextColor={theme.colors.textFaint}
             style={styles.input}
             autoCorrect={false}
@@ -184,6 +196,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.sm,
     gap: theme.spacing.sm,
+  },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   kicker: {
     color: theme.colors.brand,

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { readStoredValue, writeStoredValue } from '@/store/storage';
-import type { Movie } from '@/types/models';
+import type { AppSource, Movie } from '@/types/models';
 
 /**
  * Local-only library: favorites and watch history.
@@ -16,6 +16,8 @@ export interface HistoryEntry {
   episodeName: string;
   episodeSlug: string;
   linkM3u8: string;
+  streamId?: string;
+  source?: AppSource;
   subtitleUrl?: string | null;
   subtitleLabel?: string | null;
   position: number;
@@ -71,12 +73,20 @@ function getVersion() {
   return version;
 }
 
-export function getFavorites(): Movie[] {
-  return favorites;
+function movieSource(movie: Movie): AppSource {
+  return movie.source ?? 'chophim';
 }
 
-export function getHistory(): HistoryEntry[] {
-  return history;
+function historySource(entry: HistoryEntry): AppSource {
+  return entry.source ?? entry.movie.source ?? 'chophim';
+}
+
+export function getFavorites(source?: AppSource): Movie[] {
+  return source ? favorites.filter((movie) => movieSource(movie) === source) : favorites;
+}
+
+export function getHistory(source?: AppSource): HistoryEntry[] {
+  return source ? history.filter((entry) => historySource(entry) === source) : history;
 }
 
 export function getRecentSearches(): string[] {
@@ -101,42 +111,56 @@ export function clearRecentSearches() {
   notify();
 }
 
-export function isFavorite(slug: string): boolean {
-  return favorites.some((movie) => movie.slug === slug);
+function favoriteMatches(movie: Movie, slug: string, source: AppSource) {
+  return movie.slug === slug && movieSource(movie) === source;
+}
+
+export function isFavorite(slug: string, source: AppSource = 'chophim'): boolean {
+  return favorites.some((movie) => favoriteMatches(movie, slug, source));
 }
 
 /** Returns the new favorite state. */
 export function toggleFavorite(movie: Movie): boolean {
-  const exists = isFavorite(movie.slug);
+  const source = movieSource(movie);
+  const exists = isFavorite(movie.slug, source);
   favorites = exists
-    ? favorites.filter((entry) => entry.slug !== movie.slug)
-    : [movie, ...favorites.filter((entry) => entry.slug !== movie.slug)];
+    ? favorites.filter((entry) => !favoriteMatches(entry, movie.slug, source))
+    : [movie, ...favorites.filter((entry) => !favoriteMatches(entry, movie.slug, source))];
   writeJson(FAVORITES_KEY, favorites);
   notify();
   return !exists;
 }
 
-export function removeFavorite(slug: string) {
-  if (!isFavorite(slug)) return;
-  favorites = favorites.filter((movie) => movie.slug !== slug);
+export function removeFavorite(slug: string, source: AppSource = 'chophim') {
+  if (!isFavorite(slug, source)) return;
+  favorites = favorites.filter((movie) => !favoriteMatches(movie, slug, source));
   writeJson(FAVORITES_KEY, favorites);
   notify();
 }
 
-export function clearFavorites() {
-  favorites = [];
+export function clearFavorites(source?: AppSource) {
+  favorites = source
+    ? favorites.filter((movie) => movieSource(movie) !== source)
+    : [];
   writeJson(FAVORITES_KEY, favorites);
   notify();
 }
 
-export function getHistoryForMovie(slug: string): HistoryEntry | undefined {
-  return history.find((entry) => entry.movie.slug === slug);
+export function getHistoryForMovie(
+  slug: string,
+  source: AppSource = 'chophim'
+): HistoryEntry | undefined {
+  return history.find(
+    (entry) => entry.movie.slug === slug && historySource(entry) === source
+  );
 }
 
 /** Upsert an entry and move it to the top of the continue-watching row. */
 export function recordHistory(entry: HistoryEntry) {
+  const source = historySource(entry);
   const sameEpisode = (item: HistoryEntry) =>
     item.movie.slug === entry.movie.slug &&
+    historySource(item) === source &&
     item.serverName === entry.serverName &&
     item.episodeSlug === entry.episodeSlug;
 
@@ -145,23 +169,31 @@ export function recordHistory(entry: HistoryEntry) {
   notify();
 }
 
-export function removeHistory(slug: string) {
-  history = history.filter((entry) => entry.movie.slug !== slug);
+export function removeHistory(slug: string, source: AppSource = 'chophim') {
+  history = history.filter(
+    (entry) => !(entry.movie.slug === slug && historySource(entry) === source)
+  );
   writeJson(HISTORY_KEY, history);
   notify();
 }
 
-export function clearHistory() {
-  history = [];
+export function clearHistory(source?: AppSource) {
+  history = source
+    ? history.filter((entry) => historySource(entry) !== source)
+    : [];
   writeJson(HISTORY_KEY, history);
   notify();
 }
 
 /**
- * Subscribe a component to favorites/history changes.
- * Call after the hook to read getFavorites()/getHistory().
+ * Subscribe a component to favorites/history changes. Passing a source keeps
+ * Chophim and Hentaizet libraries visually separate.
  */
-export function useLibrary() {
+export function useLibrary(source?: AppSource) {
   useSyncExternalStore(subscribe, getVersion, getVersion);
-  return { favorites, history, recentSearches };
+  return {
+    favorites: getFavorites(source),
+    history: getHistory(source),
+    recentSearches,
+  };
 }

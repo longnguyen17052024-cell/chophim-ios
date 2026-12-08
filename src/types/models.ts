@@ -1,6 +1,8 @@
 // Types mirror the verified live JSON of the Chophim TV backend.
 // See docs/api-reference.md at the repo root for the full contract.
 
+export type AppSource = 'chophim' | 'hentaizet';
+
 export interface Term {
   id: string;
   name: string;
@@ -47,9 +49,10 @@ export interface Movie {
   director?: string[];
   category?: Term[];
   country?: Term[];
+  studio?: Term[];
   tmdb?: TmdbInfo;
   imdb?: ImdbInfo;
-  source?: string;
+  source?: AppSource;
   has_episodes?: boolean;
   logo_url?: string;
   content?: string;
@@ -70,6 +73,7 @@ export interface Episode {
   filename: string;
   link_embed: string;
   link_m3u8: string;
+  stream_id?: string;
   thumbnail_vtt?: string;
   hls_proxy_enabled?: boolean;
   hls_proxy_allowed_host?: string | null;

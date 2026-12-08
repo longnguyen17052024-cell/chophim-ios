@@ -1,12 +1,15 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 // Instantiates the local module so its OnCreate block registers the expo-video
 // HLS transport provider before the first player is created.
 import '../../modules/chophim-hls';
+import { LaunchChooser } from '@/components/launch-chooser';
+import { SourceProvider } from '@/context/source';
 import { theme } from '@/theme';
+import type { AppSource } from '@/types/models';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // The splash screen may already be hidden (e.g. during fast refresh).
@@ -26,6 +29,9 @@ const navigationTheme = {
 };
 
 export default function RootLayout() {
+  // Intentionally not persisted: every cold start asks which catalog to open.
+  const [source, setSource] = useState<AppSource | null>(null);
+
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
@@ -33,19 +39,29 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={navigationTheme}>
       <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: theme.colors.bg },
-          animation: 'slide_from_right',
-        }}>
-        <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
-        <Stack.Screen name="movie/[slug]" />
-        <Stack.Screen
-          name="player"
-          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
-        />
-      </Stack>
+      {source ? (
+        <SourceProvider source={source} showChooser={() => setSource(null)}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: theme.colors.bg },
+              animation: 'slide_from_right',
+            }}>
+            <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+            <Stack.Screen name="movie/[slug]" />
+            <Stack.Screen
+              name="player"
+              options={{
+                presentation: 'fullScreenModal',
+                animation: 'fade',
+                gestureEnabled: false,
+              }}
+            />
+          </Stack>
+        </SourceProvider>
+      ) : (
+        <LaunchChooser onSelect={setSource} />
+      )}
     </ThemeProvider>
   );
 }

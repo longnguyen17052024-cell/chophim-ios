@@ -18,17 +18,28 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import ChophimHls from '../../modules/chophim-hls';
-import { getMovieDetail } from '@/api/chophim';
 import { imageUrl, resolveMediaUrl } from '@/api/config';
+import { getMovieDetailForSource } from '@/api/source';
 import { EpisodeList } from '@/components/episode-list';
 import { SubtitleOverlay } from '@/components/subtitle-overlay';
 import { SubtitleSettingsSheet } from '@/components/subtitle-settings-sheet';
 import { formatDuration } from '@/lib/format';
+import {
+  hentaizetStreamId,
+  releaseHentaizetStream,
+  resolveHentaizetStream,
+} from '@/lib/hentaizet-stream';
 import { loadSubtitleStyle, saveSubtitleStyle, type SubtitleStyle } from '@/lib/subtitle-style';
 import { findCue, parseVtt, type SubtitleCue } from '@/lib/vtt';
 import { recordHistory } from '@/store/library';
 import { theme } from '@/theme';
-import type { Episode, Movie, MovieDetailResponse, ServerGroup } from '@/types/models';
+import type {
+  AppSource,
+  Episode,
+  Movie,
+  MovieDetailResponse,
+  ServerGroup,
+} from '@/types/models';
 
 const HLS_PATTERN = /\.m3u8(?:$|[?#])/i;
 const SAVE_INTERVAL_SECONDS = 5;
@@ -51,6 +62,8 @@ const STREAM_REQUEST_HEADERS = {
 
 interface PlaybackState {
   url: string;
+  source: AppSource;
+  streamId: string;
   serverName: string;
   episodeName: string;
   episodeSlug: string;
@@ -138,6 +151,8 @@ export default function PlayerScreen() {
     url?: string | string[];
     movieName?: string | string[];
     movieSlug?: string | string[];
+    source?: string | string[];
+    streamId?: string | string[];
     poster?: string | string[];
     serverName?: string | string[];
     episodeName?: string | string[];
@@ -150,6 +165,9 @@ export default function PlayerScreen() {
   const { width, height } = useWindowDimensions();
 
   const initialUrl = resolveMediaUrl(first(params.url)) ?? '';
+  const initialSource: AppSource =
+    first(params.source) === 'hentaizet' ? 'hentaizet' : 'chophim';
+  const initialStreamId = hentaizetStreamId(first(params.streamId), initialUrl);
   const movieName = first(params.movieName) ?? 'Phim';
   const movieSlug = first(params.movieSlug) ?? '';
   const poster = first(params.poster) ?? '';
@@ -162,6 +180,8 @@ export default function PlayerScreen() {
 
   const [playback, setPlayback] = useState<PlaybackState>(() => ({
     url: initialUrl,
+    source: initialSource,
+    streamId: initialStreamId,
     serverName: initialServerName,
     episodeName: initialEpisodeName,
     episodeSlug: initialEpisodeSlug,
@@ -171,6 +191,8 @@ export default function PlayerScreen() {
   }));
   const {
     url,
+    source: playbackSource,
+    streamId,
     serverName,
     episodeName,
     episodeSlug,
@@ -178,6 +200,7 @@ export default function PlayerScreen() {
     subtitleLabel,
     position: startPosition,
   } = playback;
+  const hentaizet = playbackSource === 'hentaizet';
 
   const isLandscape = width > height;
   const [expanded, setExpanded] = useState(isLandscape);
@@ -196,6 +219,14 @@ export default function PlayerScreen() {
   const [episodeSheetOpen, setEpisodeSheetOpen] = useState(false);
   const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [streamAttempt, setStreamAttempt] = useState(0);
+  const [resolvedStream, setResolvedStream] = useState<{
+    url: string;
+    session: string;
+  } | null>(null);
+  const [resolvingStream, setResolvingStream] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const resolvedSessionRef = useRef<string | null>(null);
   const wasLandscape = useRef(isLandscape);
   const autoAdvancedFrom = useRef<string | null>(null);
   const playbackStarted = useRef(false);
@@ -227,7 +258,7 @@ export default function PlayerScreen() {
     setDetailLoading(true);
     setDetailError(null);
 
-    getMovieDetail(movieSlug)
+    getMovieDetailForSource(playbackSource, movieSlug)
       .then((response) => {
         if (active) setDetail(response);
       })
@@ -245,7 +276,7 @@ export default function PlayerScreen() {
     return () => {
       active = false;
     };
-  }, [movieSlug, detailReloadKey]);
+  }, [movieSlug, detailReloadKey, playbackSource]);
 
   // Keep the server tab aligned with the episode that is actually playing.
   useEffect(() => {
@@ -254,9 +285,73 @@ export default function PlayerScreen() {
     if (index >= 0) setServerIndex(index);
   }, [detail, playback]);
 
+  // Loadvid returns its manifest as a token-protected response body. Resolve it
+  // in JS, seed it into the native loopback proxy, and let AVPlayer stream the
+  // local HLS URL. Chophim streams keep using the normal proxy transport.
+  useEffect(() => {
+    if (playbackSource !== 'hentaizet') {
+      releaseHentaizetStream(resolvedSessionRef.current);
+      resolvedSessionRef.current = null;
+      setResolvedStream(null);
+      setResolvingStream(false);
+      setStreamError(null);
+      return;
+    }
+
+    if (!streamId) {
+      setResolvedStream(null);
+      setResolvingStream(false);
+      setStreamError('Tập phim không có mã luồng Loadvid.');
+      return;
+    }
+
+    let active = true;
+    setResolvedStream(null);
+    setResolvingStream(true);
+    setStreamError(null);
+    setLoadTimedOut(false);
+
+    resolveHentaizetStream(streamId, url)
+      .then((stream) => {
+        if (!active) {
+          releaseHentaizetStream(stream.session);
+          return;
+        }
+        releaseHentaizetStream(resolvedSessionRef.current);
+        resolvedSessionRef.current = stream.session;
+        setResolvedStream({ url: stream.url, session: stream.session });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setStreamError(
+          error instanceof Error ? error.message : 'Không giải mã được luồng Hentaizet.'
+        );
+      })
+      .finally(() => {
+        if (active) setResolvingStream(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [playbackSource, streamAttempt, streamId, url]);
+
+  useEffect(
+    () => () => {
+      releaseHentaizetStream(resolvedSessionRef.current);
+      resolvedSessionRef.current = null;
+    },
+    []
+  );
+
+  const videoUrl = hentaizet ? (resolvedStream?.url ?? '') : url;
+
   const artwork = useMemo(() => imageUrl(poster, 600), [poster]);
 
   const webPlayerUrl = useMemo(() => {
+    if (hentaizet) {
+      return url || `https://hentaizet.com/${encodeURIComponent(movieSlug)}/`;
+    }
     if (!movieSlug) return 'https://tv.chophim-cdn.fun';
     const server = serverName
       ? `&sv=${encodeURIComponent(serverName).replace(/%20/g, '+')}`
@@ -265,26 +360,39 @@ export default function PlayerScreen() {
       ? `#tap=${encodeURIComponent(episodeSlug)}${server}&channel=0&server_id=0`
       : '';
     return `https://tv.chophim-cdn.fun/xem/${encodeURIComponent(movieSlug)}${hash}`;
-  }, [episodeSlug, movieSlug, serverName]);
+  }, [episodeSlug, hentaizet, movieSlug, serverName, url]);
 
-  const source = useMemo<VideoSource>(() => {
-    if (!url) return null;
+  const videoSource = useMemo<VideoSource>(() => {
+    if (!videoUrl) return null;
+    const metadata = {
+      title: episodeName ? `${movieName} · ${episodeName}` : movieName,
+      artist: hentaizet ? 'Hentaizet' : 'Chophim',
+      artwork,
+    };
+    if (hentaizet) {
+      return {
+        uri: videoUrl,
+        contentType: 'hls',
+        headers: {
+          'User-Agent': STREAM_REQUEST_HEADERS['User-Agent'],
+          Accept: '*/*',
+          'Accept-Language': STREAM_REQUEST_HEADERS['Accept-Language'],
+        },
+        metadata,
+      };
+    }
     return {
-      uri: url,
-      contentType: HLS_PATTERN.test(url) ? 'hls' : 'auto',
+      uri: videoUrl,
+      contentType: HLS_PATTERN.test(videoUrl) ? 'hls' : 'auto',
       headers: {
         ...STREAM_REQUEST_HEADERS,
         Referer: webPlayerUrl.split('#')[0],
       },
-      metadata: {
-        title: episodeName ? `${movieName} · ${episodeName}` : movieName,
-        artist: 'Chophim',
-        artwork,
-      },
+      metadata,
     };
-  }, [url, movieName, episodeName, artwork, webPlayerUrl]);
+  }, [artwork, episodeName, hentaizet, movieName, videoUrl, webPlayerUrl]);
 
-  const player = useVideoPlayer(source, (instance) => {
+  const player = useVideoPlayer(videoSource, (instance) => {
     instance.timeUpdateEventInterval = 0.5;
     instance.staysActiveInBackground = true;
     instance.showNowPlayingNotification = true;
@@ -301,14 +409,17 @@ export default function PlayerScreen() {
   // Watching actual playback progress also catches streams that report
   // readyToPlay but never render a frame.
   useEffect(() => {
-    if (!url) return;
+    if (!videoUrl) {
+      setLoadTimedOut(false);
+      return;
+    }
     setLoadTimedOut(false);
     const timer = setTimeout(() => {
       if (!playbackStarted.current) setLoadTimedOut(true);
     }, LOAD_TIMEOUT_SECONDS * 1000);
 
     return () => clearTimeout(timer);
-  }, [player, url, loadAttempt]);
+  }, [player, videoUrl, loadAttempt]);
 
   // Keep the latest progress in a ref so we only persist every few seconds
   // and never lose the final position when the screen unmounts.
@@ -327,8 +438,9 @@ export default function PlayerScreen() {
       type: 'single',
       poster_url: poster,
       thumb_url: poster,
+      source: playbackSource,
     }),
-    [movieSlug, movieName, poster, url]
+    [movieSlug, movieName, playbackSource, poster, url]
   );
 
   const saveProgress = useCallback(
@@ -346,6 +458,8 @@ export default function PlayerScreen() {
         episodeName,
         episodeSlug,
         linkM3u8: url,
+        streamId: streamId || undefined,
+        source: playbackSource,
         subtitleUrl: subtitleUrl || null,
         subtitleLabel: subtitleLabel || null,
         position: finalPosition,
@@ -357,6 +471,8 @@ export default function PlayerScreen() {
       movie,
       movieSlug,
       url,
+      playbackSource,
+      streamId,
       serverName,
       episodeName,
       episodeSlug,
@@ -387,6 +503,8 @@ export default function PlayerScreen() {
       setServerIndex(groupIndex);
       setPlayback({
         url: nextUrl,
+        source: playbackSource,
+        streamId: hentaizetStreamId(episode.stream_id, nextUrl),
         serverName: serverLabel(group),
         episodeName: episode.name,
         episodeSlug: episode.slug,
@@ -396,8 +514,9 @@ export default function PlayerScreen() {
       });
       setEpisodeSheetOpen(false);
       setLoadTimedOut(false);
+      setStreamError(null);
     },
-    [playback.url, saveProgress]
+    [playback.url, playbackSource, saveProgress]
   );
 
   // Persist on unmount and whenever the app leaves the foreground.
@@ -540,15 +659,20 @@ export default function PlayerScreen() {
   }, []);
 
   const retry = useCallback(() => {
-    if (!source) return;
     playbackStarted.current = false;
     setLoadTimedOut(false);
+    setStreamError(null);
+    if (hentaizet) {
+      setStreamAttempt((value) => value + 1);
+      return;
+    }
+    if (!videoSource) return;
     setLoadAttempt((value) => value + 1);
     player
-      .replaceAsync(source)
+      .replaceAsync(videoSource)
       .then(() => player.play())
       .catch(() => setLoadTimedOut(true));
-  }, [player, source]);
+  }, [hentaizet, player, videoSource]);
 
   const openWebPlayer = useCallback(() => {
     WebBrowser.openBrowserAsync(webPlayerUrl).catch(() => {
@@ -556,7 +680,8 @@ export default function PlayerScreen() {
     });
   }, [webPlayerUrl]);
 
-  const playbackFailed = statusEvent.status === 'error' || loadTimedOut;
+  const streamFailed = hentaizet && Boolean(streamError);
+  const playbackFailed = !resolvingStream && (statusEvent.status === 'error' || loadTimedOut);
   // Last upstream requests made by the local HLS proxy (status codes), so a
   // failure shows what the CDN actually answered.
   const proxyDiagnostics = useMemo(() => {
@@ -570,14 +695,16 @@ export default function PlayerScreen() {
       return '';
     }
   }, [playbackFailed, loadAttempt]);
-  if (!url) {
+  if (!url && !(hentaizet && streamId)) {
     return (
       <View style={styles.screen}>
         <StatusBar style="light" />
         <View style={styles.missing}>
           <Text style={styles.missingTitle}>Không có luồng phát</Text>
           <Text style={styles.missingText}>
-            Tập phim này chưa có đường dẫn video. Hãy quay lại và chọn server hoặc tập khác.
+            {hentaizet
+              ? streamError ?? 'Tập phim này chưa có mã luồng Loadvid.'
+              : 'Tập phim này chưa có đường dẫn video. Hãy quay lại và chọn server hoặc tập khác.'}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -625,6 +752,8 @@ export default function PlayerScreen() {
   const playbackErrorMessage = proxyDiagnostics
     ? `${playbackErrorBase}\n${proxyDiagnostics}`
     : playbackErrorBase;
+  const failureTitle = streamFailed ? 'Không giải mã được luồng' : 'Không phát được video';
+  const failureMessage = streamFailed ? (streamError ?? '') : playbackErrorMessage;
 
   const renderEpisodeBrowser = (contentWidth: number) =>
     detailLoading ? (
@@ -656,46 +785,49 @@ export default function PlayerScreen() {
       <Text style={styles.episodesStatus}>Phim này chưa có tập phim.</Text>
     ) : null;
 
-  const videoStatusOverlay = playbackFailed ? (
-    <View style={styles.videoErrorOverlay}>
-      <Text style={styles.videoErrorTitle}>Không phát được video</Text>
-      <Text style={styles.videoErrorText} numberOfLines={9}>
-        {playbackErrorMessage}
-      </Text>
-      <View style={styles.videoErrorActions}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={retry}
-          style={({ pressed }) => [styles.videoRetryButton, pressed && styles.pressed]}>
-          <Text style={styles.videoRetryText}>Thử lại</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setEpisodeSheetOpen(true)}
-          style={({ pressed }) => [
-            styles.videoSecondaryButton,
-            pressed && styles.pressed,
-          ]}>
-          <Text style={styles.videoSecondaryText}>Chọn tập khác</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Mở trình phát web"
-          onPress={openWebPlayer}
-          style={({ pressed }) => [
-            styles.videoSecondaryButton,
-            pressed && styles.pressed,
-          ]}>
-          <Text style={styles.videoSecondaryText}>Mở web</Text>
-        </Pressable>
+  const videoStatusOverlay =
+    playbackFailed || streamFailed ? (
+      <View style={styles.videoErrorOverlay}>
+        <Text style={styles.videoErrorTitle}>{failureTitle}</Text>
+        <Text style={styles.videoErrorText} numberOfLines={9}>
+          {failureMessage}
+        </Text>
+        <View style={styles.videoErrorActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={retry}
+            style={({ pressed }) => [styles.videoRetryButton, pressed && styles.pressed]}>
+            <Text style={styles.videoRetryText}>Thử lại</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setEpisodeSheetOpen(true)}
+            style={({ pressed }) => [
+              styles.videoSecondaryButton,
+              pressed && styles.pressed,
+            ]}>
+            <Text style={styles.videoSecondaryText}>Chọn tập khác</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mở trình phát web"
+            onPress={openWebPlayer}
+            style={({ pressed }) => [
+              styles.videoSecondaryButton,
+              pressed && styles.pressed,
+            ]}>
+            <Text style={styles.videoSecondaryText}>Mở web</Text>
+          </Pressable>
+        </View>
       </View>
-    </View>
-  ) : statusEvent.status === 'loading' ? (
-    <View pointerEvents="none" style={styles.loadingBadge}>
-      <ActivityIndicator color={theme.colors.white} size="small" />
-      <Text style={styles.loadingText}>Đang tải luồng phát…</Text>
-    </View>
-  ) : null;
+    ) : resolvingStream || statusEvent.status === 'loading' ? (
+      <View pointerEvents="none" style={styles.loadingBadge}>
+        <ActivityIndicator color={theme.colors.white} size="small" />
+        <Text style={styles.loadingText}>
+          {resolvingStream ? 'Đang giải mã luồng Hentaizet…' : 'Đang tải luồng phát…'}
+        </Text>
+      </View>
+    ) : null;
 
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + theme.spacing.sm }]}>

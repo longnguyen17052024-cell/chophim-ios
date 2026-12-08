@@ -14,6 +14,12 @@ final class ChophimHlsLocalServer {
   private var listener: NWListener?
   private var boundPort: UInt16?
   private var sessions: [String: [String: String]] = [:]
+  private var seededManifests: [String: SeededManifest] = [:]
+
+  private struct SeededManifest {
+    let text: String
+    let baseURL: URL
+  }
 
   private let urlSession: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
@@ -138,7 +144,38 @@ final class ChophimHlsLocalServer {
   func removeSession(_ identifier: String) {
     stateLock.lock()
     sessions.removeValue(forKey: identifier)
+    seededManifests.removeValue(forKey: identifier)
     stateLock.unlock()
+  }
+
+  /// Register a manifest that was resolved outside the player (for example a
+  /// token-protected Loadvid stream). AVPlayer cannot play the blob URL the web
+  /// player uses, so we serve a rewritten, locally proxied playlist instead.
+  func registerManifest(
+    _ manifest: String,
+    baseURL: URL,
+    headers: [String: String]
+  ) throws -> (url: URL, session: String) {
+    _ = try start()
+
+    let identifier = UUID().uuidString
+    stateLock.lock()
+    sessions[identifier] = ChophimHlsHeaders.normalized(headers)
+    seededManifests[identifier] = SeededManifest(text: manifest, baseURL: baseURL)
+    stateLock.unlock()
+
+    guard let url = localURL(original: baseURL, kind: "manifest", session: identifier) else {
+      removeSession(identifier)
+      throw Self.error("Không tạo được đường dẫn manifest cục bộ.")
+    }
+
+    return (url, identifier)
+  }
+
+  private func seededManifest(for session: String) -> SeededManifest? {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return seededManifests[session]
   }
 
   func localURL(original: URL, kind: String, session: String) -> URL? {
@@ -269,7 +306,14 @@ final class ChophimHlsLocalServer {
     let kind = queryItems.first(where: { $0.name == "k" })?.value ?? "asset"
     let range = request.headers["range"]
 
-    if kind == "manifest" {
+    if kind == "manifest", let seeded = seededManifest(for: sessionIdentifier) {
+      serveSeededManifest(
+        connection: connection,
+        method: request.method,
+        manifest: seeded,
+        session: sessionIdentifier
+      )
+    } else if kind == "manifest" {
       fetchManifest(
         connection: connection,
         method: request.method,
@@ -294,6 +338,38 @@ final class ChophimHlsLocalServer {
     let headers = sessions[sessionIdentifier]
     stateLock.unlock()
     return headers
+  }
+
+  private func serveSeededManifest(
+    connection: NWConnection,
+    method: String,
+    manifest: SeededManifest,
+    session: String
+  ) {
+    let rewritten = ChophimHlsManifestRewriter.rewrite(
+      manifest.text,
+      baseURL: manifest.baseURL,
+      makeURL: { [weak self] absoluteURL, kind in
+        self?.localURL(
+          original: absoluteURL,
+          kind: kind,
+          session: session
+        )
+      }
+    )
+    let payload = Data(rewritten.utf8)
+    send(
+      connection: connection,
+      method: method,
+      status: 200,
+      headers: [
+        "Content-Type": "application/vnd.apple.mpegurl",
+        "Cache-Control": "no-store",
+        "Accept-Ranges": "bytes"
+      ],
+      contentLength: Int64(payload.count),
+      body: payload
+    )
   }
 
   private func fetchManifest(

@@ -25,7 +25,10 @@ export function MovieCard({ movie, width, variant = 'poster', rank }: MovieCardP
       accessibilityRole="button"
       accessibilityLabel={movie.name}
       onPress={() =>
-        router.push({ pathname: '/movie/[slug]', params: { slug: movie.slug } })
+        router.push({
+          pathname: '/movie/[slug]',
+          params: { slug: movie.slug, ...(movie.source ? { source: movie.source } : {}) },
+        })
       }
       style={({ pressed }) => [styles.container, { width }, pressed && styles.pressed]}>
       <View style={[styles.imageWrap, landscape ? styles.landscape : styles.poster]}>

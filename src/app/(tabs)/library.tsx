@@ -12,7 +12,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { MovieGrid } from '@/components/movie-grid';
 import { RemoteImage } from '@/components/remote-image';
+import { SourceBadge } from '@/components/source-badge';
 import { EmptyState } from '@/components/state-views';
+import { useSource } from '@/context/source';
 import { formatDuration } from '@/lib/format';
 import { buildPlayerHref } from '@/lib/player-params';
 import {
@@ -22,10 +24,11 @@ import {
   type HistoryEntry,
 } from '@/store/library';
 import { theme } from '@/theme';
+import type { AppSource } from '@/types/models';
 
 type Tab = 'favorites' | 'history';
 
-function HistoryRow({ entry }: { entry: HistoryEntry }) {
+function HistoryRow({ entry, source }: { entry: HistoryEntry; source: AppSource }) {
   const progress =
     entry.duration > 0 ? Math.min(Math.max(entry.position / entry.duration, 0), 1) : 0;
   const resumePosition = progress > 0.95 ? 0 : entry.position;
@@ -41,6 +44,8 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
               url: entry.linkM3u8,
               movieName: entry.movie.name,
               movieSlug: entry.movie.slug,
+              source: entry.source ?? entry.movie.source ?? source,
+              streamId: entry.streamId,
               poster: entry.movie.poster_url,
               serverName: entry.serverName,
               episodeName: entry.episodeName,
@@ -88,7 +93,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
         accessibilityRole="button"
         accessibilityLabel={`Xoá ${entry.movie.name} khỏi lịch sử`}
         hitSlop={10}
-        onPress={() => removeHistory(entry.movie.slug)}
+        onPress={() => removeHistory(entry.movie.slug, source)}
         style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}>
         <Text style={styles.removeGlyph}>✕</Text>
       </Pressable>
@@ -97,22 +102,33 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
 }
 
 export default function LibraryScreen() {
-  const { favorites, history } = useLibrary();
+  const { source } = useSource();
+  const hentaizet = source === 'hentaizet';
+  const { favorites, history } = useLibrary(source);
   const [tab, setTab] = useState<Tab>('favorites');
   const insets = useSafeAreaInsets();
 
   const confirmClearHistory = () => {
-    Alert.alert('Xoá lịch sử xem?', 'Toàn bộ tiến trình xem sẽ bị xoá trên thiết bị này.', [
-      { text: 'Huỷ', style: 'cancel' },
-      { text: 'Xoá', style: 'destructive', onPress: clearHistory },
-    ]);
+    Alert.alert(
+      'Xoá lịch sử xem?',
+      `Toàn bộ tiến trình xem ${hentaizet ? 'Hentaizet' : 'Chophim'} sẽ bị xoá trên thiết bị này.`,
+      [
+        { text: 'Huỷ', style: 'cancel' },
+        { text: 'Xoá', style: 'destructive', onPress: () => clearHistory(source) },
+      ]
+    );
   };
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.header}>
-        <Text style={styles.kicker}>THƯ VIỆN</Text>
-        <Text style={styles.title}>Phim của bạn</Text>
+        <View style={styles.headerTop}>
+          <Text style={styles.kicker}>{hentaizet ? 'THƯ VIỆN · 18+' : 'THƯ VIỆN'}</Text>
+          <SourceBadge />
+        </View>
+        <Text style={styles.title}>
+          {hentaizet ? 'Thư viện Hentaizet' : 'Phim của bạn'}
+        </Text>
 
         <View style={styles.segmented}>
           <Pressable
@@ -142,7 +158,11 @@ export default function LibraryScreen() {
           empty={
             <EmptyState
               title="Chưa có phim yêu thích"
-              message="Nhấn “Yêu thích” ở trang phim để lưu lại và xem nhanh sau này."
+              message={
+                hentaizet
+                  ? 'Nhấn “Yêu thích” ở trang phim Hentaizet để lưu riêng vào thư viện này.'
+                  : 'Nhấn “Yêu thích” ở trang phim để lưu lại và xem nhanh sau này.'
+              }
               actionLabel="Khám phá phim"
               onAction={() => router.navigate('/browse')}
             />
@@ -152,8 +172,10 @@ export default function LibraryScreen() {
       ) : (
         <FlatList
           data={history}
-          keyExtractor={(item) => `${item.movie.slug}-${item.serverName}-${item.episodeSlug}`}
-          renderItem={({ item }) => <HistoryRow entry={item} />}
+          keyExtractor={(item) =>
+            `${item.source ?? 'chophim'}-${item.movie.slug}-${item.serverName}-${item.episodeSlug}`
+          }
+          renderItem={({ item }) => <HistoryRow entry={item} source={source} />}
           contentContainerStyle={[
             styles.historyList,
             { paddingBottom: insets.bottom + theme.spacing.xxl },
@@ -175,7 +197,11 @@ export default function LibraryScreen() {
           ListEmptyComponent={
             <EmptyState
               title="Chưa có lịch sử xem"
-              message="Các phim bạn đã xem sẽ xuất hiện ở đây để xem tiếp."
+              message={
+                hentaizet
+                  ? 'Các phim Hentaizet bạn đã xem sẽ xuất hiện ở đây để xem tiếp.'
+                  : 'Các phim bạn đã xem sẽ xuất hiện ở đây để xem tiếp.'
+              }
               actionLabel="Khám phá phim"
               onAction={() => router.navigate('/browse')}
             />
@@ -197,6 +223,11 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.sm,
     paddingBottom: theme.spacing.md,
     gap: theme.spacing.sm,
+  },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   kicker: {
     color: theme.colors.brand,

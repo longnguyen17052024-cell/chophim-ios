@@ -1,11 +1,14 @@
 import type { Href } from 'expo-router';
 
 import { resolveMediaUrl } from '@/api/config';
+import type { AppSource } from '@/types/models';
 
 export interface PlayerInput {
   url: string;
   movieName: string;
   movieSlug: string;
+  source?: AppSource | null;
+  streamId?: string | null;
   poster?: string | null;
   serverName?: string | null;
   episodeName?: string | null;
@@ -24,6 +27,8 @@ export function buildPlayerHref(input: PlayerInput): Href {
   };
 
   const optional: [string, string | number | null | undefined][] = [
+    ['source', input.source],
+    ['streamId', input.streamId],
     ['poster', input.poster],
     ['serverName', input.serverName],
     ['episodeName', input.episodeName],

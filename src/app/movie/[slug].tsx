@@ -12,15 +12,22 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getMovieDetail } from '@/api/chophim';
+import { getMovieDetailForSource } from '@/api/source';
 import { Chip } from '@/components/chip';
 import { RemoteImage } from '@/components/remote-image';
+import { SourceBadge } from '@/components/source-badge';
 import { EmptyState, ErrorView, LoadingView } from '@/components/state-views';
+import { useSource } from '@/context/source';
 import { formatCompactNumber, formatDuration, stripHtml } from '@/lib/format';
 import { buildPlayerHref } from '@/lib/player-params';
 import { toggleFavorite, useLibrary } from '@/store/library';
 import { theme } from '@/theme';
-import type { Episode, MovieDetailResponse, ServerGroup } from '@/types/models';
+import type {
+  AppSource,
+  Episode,
+  MovieDetailResponse,
+  ServerGroup,
+} from '@/types/models';
 
 const BACKDROP_GRADIENT = [
   'rgba(12,14,20,0.05)',
@@ -43,7 +50,14 @@ function BackButton({ top }: { top: number }) {
 }
 
 export default function MovieDetailScreen() {
-  const { slug } = useLocalSearchParams<{ slug?: string }>();
+  const params = useLocalSearchParams<{ slug?: string; source?: string }>();
+  const { slug } = params;
+  const { source: contextSource } = useSource();
+  const source: AppSource =
+    params.source === 'hentaizet' || params.source === 'chophim'
+      ? params.source
+      : contextSource;
+  const hentaizet = source === 'hentaizet';
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
@@ -53,7 +67,7 @@ export default function MovieDetailScreen() {
   const [serverIndex, setServerIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
 
-  const { favorites, history } = useLibrary();
+  const { favorites, history } = useLibrary(source);
 
   const load = useCallback(async () => {
     if (!slug) {
@@ -64,14 +78,14 @@ export default function MovieDetailScreen() {
     setLoading(true);
     setError(null);
     try {
-      const response = await getMovieDetail(slug);
+      const response = await getMovieDetailForSource(source, slug);
       setData(response);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải thông tin phim.');
     } finally {
       setLoading(false);
     }
-  }, [slug]);
+  }, [slug, source]);
 
   useEffect(() => {
     setData(null);
@@ -120,6 +134,8 @@ export default function MovieDetailScreen() {
         url: episode.link_m3u8,
         movieName: movie.name,
         movieSlug: movie.slug,
+        source,
+        streamId: episode.stream_id,
         poster: movie.poster_url,
         serverName: group.ui_label || group.server_name,
         episodeName: episode.name,
@@ -145,6 +161,8 @@ export default function MovieDetailScreen() {
         url: resume.linkM3u8,
         movieName: movie.name,
         movieSlug: movie.slug,
+        source: resume.source ?? source,
+        streamId: resume.streamId,
         poster: movie.poster_url,
         serverName: resume.serverName,
         episodeName: resume.episodeName,
@@ -189,23 +207,39 @@ export default function MovieDetailScreen() {
   const gridWidth = Math.min(width, 900) - theme.spacing.lg * 2;
   const episodeWidth = Math.floor((gridWidth - 10 * (columns - 1)) / columns);
 
-  const meta = [movie.year, movie.time, movie.quality, movie.lang].filter(Boolean).join(' • ');
+  const meta = hentaizet
+    ? [
+        movie.year,
+        movie.studio?.[0]?.name,
+        movie.type === 'series' ? 'Phim bộ' : 'Phim lẻ',
+      ]
+        .filter(Boolean)
+        .join(' • ')
+    : [movie.year, movie.time, movie.quality, movie.lang].filter(Boolean).join(' • ');
 
-  const infoRows: [string, string | undefined][] = [
-    ['Đạo diễn', movie.director?.filter(Boolean).join(', ')],
-    ['Diễn viên', movie.actor?.slice(0, 8).filter(Boolean).join(', ')],
-    ['Quốc gia', movie.country?.map((item) => item.name).join(', ')],
-    ['Thể loại', movie.category?.map((item) => item.name).join(', ')],
-    [
-      'Trạng thái',
-      movie.status === 'completed'
-        ? 'Hoàn thành'
-        : movie.status === 'ongoing'
-          ? 'Đang chiếu'
-          : movie.status,
-    ],
-    ['Lượt xem', formatCompactNumber(movie.view)],
-  ];
+  const infoRows: [string, string | undefined][] = hentaizet
+    ? [
+        ['Studio', movie.studio?.map((item) => item.name).join(', ')],
+        ['Năm', movie.year ? String(movie.year) : undefined],
+        ['Tag', movie.category?.map((item) => item.name).join(', ')],
+        ['Lượt xem', formatCompactNumber(movie.view)],
+        ['Nguồn', 'Hentaizet · Loadvid'],
+      ]
+    : [
+        ['Đạo diễn', movie.director?.filter(Boolean).join(', ')],
+        ['Diễn viên', movie.actor?.slice(0, 8).filter(Boolean).join(', ')],
+        ['Quốc gia', movie.country?.map((item) => item.name).join(', ')],
+        ['Thể loại', movie.category?.map((item) => item.name).join(', ')],
+        [
+          'Trạng thái',
+          movie.status === 'completed'
+            ? 'Hoàn thành'
+            : movie.status === 'ongoing'
+              ? 'Đang chiếu'
+              : movie.status,
+        ],
+        ['Lượt xem', formatCompactNumber(movie.view)],
+      ];
 
   return (
     <View style={styles.screen}>
@@ -229,6 +263,7 @@ export default function MovieDetailScreen() {
             style={StyleSheet.absoluteFill}
           />
           <BackButton top={insets.top + 8} />
+          <SourceBadge style={[styles.sourceBadge, { top: insets.top + 8 }]} />
         </View>
 
         <View style={styles.body}>
@@ -388,7 +423,11 @@ export default function MovieDetailScreen() {
                 ))}
               </View>
             ) : (
-              <Text style={styles.noEpisodes}>Server này chưa có tập phim. Hãy chọn server khác.</Text>
+              <Text style={styles.noEpisodes}>
+                {hentaizet
+                  ? 'Không tải được danh sách tập từ Hentaizet. Kéo xuống và thử lại sau.'
+                  : 'Server này chưa có tập phim. Hãy chọn server khác.'}
+              </Text>
             )}
           </View>
 
@@ -437,6 +476,11 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     marginTop: -2,
     marginLeft: -2,
+  },
+  sourceBadge: {
+    position: 'absolute',
+    right: theme.spacing.lg,
+    zIndex: 10,
   },
   body: {
     paddingHorizontal: theme.spacing.lg,

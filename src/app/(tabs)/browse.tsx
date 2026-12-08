@@ -11,14 +11,23 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getFilter, getList } from '@/api/chophim';
+import {
+  getHentaizetList,
+  getHentaizetTags,
+  HENTAIZET_CATEGORIES,
+} from '@/api/hentaizet';
 import { Chip } from '@/components/chip';
 import { MovieGrid } from '@/components/movie-grid';
+import { SourceBadge } from '@/components/source-badge';
 import { EmptyState, ErrorView } from '@/components/state-views';
+import { useSource } from '@/context/source';
 import { theme } from '@/theme';
-import type { Movie } from '@/types/models';
+import type { Movie, Term } from '@/types/models';
 
 interface BrowseFilters {
   list?: string;
+  category?: string;
+  tag?: string;
   country?: string;
   genres?: string;
   type?: string;
@@ -80,6 +89,14 @@ const YEAR_OPTIONS: Option[] = [
   }),
 ];
 
+const HENTAIZET_CATEGORY_OPTIONS: Option[] = [
+  { label: 'Tất cả' },
+  ...HENTAIZET_CATEGORIES.map((category) => ({
+    label: category.name,
+    value: category.id,
+  })),
+];
+
 function FilterRow({
   label,
   options,
@@ -112,9 +129,13 @@ function FilterRow({
 }
 
 export default function BrowseScreen() {
+  const { source } = useSource();
+  const hentaizet = source === 'hentaizet';
   const params = useLocalSearchParams<{
     title?: string;
     list?: string;
+    category?: string;
+    tag?: string;
     country?: string;
     genres?: string;
     type?: string;
@@ -123,6 +144,8 @@ export default function BrowseScreen() {
 
   const initialFilters: BrowseFilters = {
     list: params.list,
+    category: params.category,
+    tag: params.tag,
     country: params.country,
     genres: params.genres,
     type: params.type,
@@ -131,6 +154,7 @@ export default function BrowseScreen() {
 
   const [filters, setFilters] = useState<BrowseFilters>(initialFilters);
   const [heading, setHeading] = useState(params.title ?? 'Khám phá');
+  const [hentaiTags, setHentaiTags] = useState<Term[]>([]);
   const [movies, setMovies] = useState<Movie[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -143,6 +167,8 @@ export default function BrowseScreen() {
   const paramKey = [
     params.title,
     params.list,
+    params.category,
+    params.tag,
     params.country,
     params.genres,
     params.type,
@@ -152,21 +178,61 @@ export default function BrowseScreen() {
   useEffect(() => {
     setFilters({
       list: params.list,
+      category: params.category,
+      tag: params.tag,
       country: params.country,
       genres: params.genres,
       type: params.type,
       year: params.year,
     });
     setHeading(params.title ?? 'Khám phá');
-  }, [paramKey, params.title, params.list, params.country, params.genres, params.type, params.year]);
+  }, [
+    paramKey,
+    params.title,
+    params.list,
+    params.category,
+    params.tag,
+    params.country,
+    params.genres,
+    params.type,
+    params.year,
+  ]);
+
+  useEffect(() => {
+    if (!hentaizet) return;
+    let active = true;
+    getHentaizetTags()
+      .then((tags) => {
+        if (active) setHentaiTags(tags.slice(0, 36));
+      })
+      .catch(() => {
+        // Tags are optional; categories still work if the REST route fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [hentaizet]);
 
   const fetchPage = useCallback(
     (targetPage: number) => {
-      const { list, ...query } = filters;
-      if (list) return getList(list, targetPage);
-      return getFilter({ ...query, page: targetPage, limit: 24 });
+      if (hentaizet) {
+        return getHentaizetList({
+          category: filters.category,
+          tag: filters.tag,
+          page: targetPage,
+        });
+      }
+      if (filters.list) return getList(filters.list, targetPage);
+      return getFilter({
+        country: filters.country,
+        genres: filters.genres,
+        type: filters.type,
+        year: filters.year,
+        page: targetPage,
+        limit: 24,
+      });
     },
-    [filters]
+    [filters, hentaizet]
   );
 
   useEffect(() => {
@@ -230,7 +296,10 @@ export default function BrowseScreen() {
     }
   }, [fetchPage]);
 
-  const updateFilter = (key: 'country' | 'genres' | 'type' | 'year', value?: string) => {
+  const updateFilter = (
+    key: 'category' | 'tag' | 'country' | 'genres' | 'type' | 'year',
+    value?: string
+  ) => {
     setHeading('Khám phá');
     setFilters((previous) => ({
       ...previous,
@@ -245,50 +314,83 @@ export default function BrowseScreen() {
   };
 
   const hasFilters = Boolean(
-    filters.list || filters.country || filters.genres || filters.type || filters.year
+    filters.list ||
+      filters.category ||
+      filters.tag ||
+      filters.country ||
+      filters.genres ||
+      filters.type ||
+      filters.year
   );
 
   const header = (
     <View style={styles.header}>
       <View style={styles.titleRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.kicker}>KHÁM PHÁ</Text>
+          <Text style={styles.kicker}>{hentaizet ? 'KHÁM PHÁ · 18+' : 'KHÁM PHÁ'}</Text>
           <Text style={styles.title}>{heading}</Text>
         </View>
-        {hasFilters ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={reset}
-            style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}>
-            <Text style={styles.resetText}>Đặt lại</Text>
-          </Pressable>
-        ) : null}
+        <View style={styles.headerActions}>
+          <SourceBadge />
+          {hasFilters ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={reset}
+              style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}>
+              <Text style={styles.resetText}>Đặt lại</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
-      <FilterRow
-        label="Loại phim"
-        options={TYPE_OPTIONS}
-        value={filters.type}
-        onSelect={(value) => updateFilter('type', value)}
-      />
-      <FilterRow
-        label="Quốc gia"
-        options={COUNTRY_OPTIONS}
-        value={filters.country}
-        onSelect={(value) => updateFilter('country', value)}
-      />
-      <FilterRow
-        label="Thể loại"
-        options={GENRE_OPTIONS}
-        value={filters.genres}
-        onSelect={(value) => updateFilter('genres', value)}
-      />
-      <FilterRow
-        label="Năm"
-        options={YEAR_OPTIONS}
-        value={filters.year}
-        onSelect={(value) => updateFilter('year', value)}
-      />
+      {hentaizet ? (
+        <>
+          <FilterRow
+            label="Danh mục"
+            options={HENTAIZET_CATEGORY_OPTIONS}
+            value={filters.category}
+            onSelect={(value) => updateFilter('category', value)}
+          />
+          {hentaiTags.length > 0 ? (
+            <FilterRow
+              label="Tag phổ biến"
+              options={[{ label: 'Tất cả' }, ...hentaiTags.map((tag) => ({
+                label: tag.name,
+                value: tag.id,
+              }))]}
+              value={filters.tag}
+              onSelect={(value) => updateFilter('tag', value)}
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <FilterRow
+            label="Loại phim"
+            options={TYPE_OPTIONS}
+            value={filters.type}
+            onSelect={(value) => updateFilter('type', value)}
+          />
+          <FilterRow
+            label="Quốc gia"
+            options={COUNTRY_OPTIONS}
+            value={filters.country}
+            onSelect={(value) => updateFilter('country', value)}
+          />
+          <FilterRow
+            label="Thể loại"
+            options={GENRE_OPTIONS}
+            value={filters.genres}
+            onSelect={(value) => updateFilter('genres', value)}
+          />
+          <FilterRow
+            label="Năm"
+            options={YEAR_OPTIONS}
+            value={filters.year}
+            onSelect={(value) => updateFilter('year', value)}
+          />
+        </>
+      )}
     </View>
   );
 
@@ -299,7 +401,11 @@ export default function BrowseScreen() {
   ) : (
     <EmptyState
       title="Không có phim phù hợp"
-      message="Thử bỏ bớt bộ lọc để xem thêm phim."
+      message={
+        hentaizet
+          ? 'Thử bỏ bớt danh mục hoặc tag để xem thêm phim Hentaizet.'
+          : 'Thử bỏ bớt bộ lọc để xem thêm phim.'
+      }
       actionLabel="Xoá bộ lọc"
       onAction={reset}
     />
@@ -351,6 +457,12 @@ const styles = StyleSheet.create({
   },
   titleBlock: {
     gap: 2,
+    flexShrink: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
     flexShrink: 1,
   },
   kicker: {
