@@ -14,9 +14,16 @@ enum ChophimHlsManifestRewriter {
     var output: [String] = []
     output.reserveCapacity(lines.count)
     var expectingVariant = false
+    var maxDuration: Double = 0
 
     for line in lines {
       let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+      if trimmed.hasPrefix("#EXTINF:") {
+        maxDuration = Swift.max(maxDuration, extinfDuration(trimmed))
+        output.append(line)
+        continue
+      }
 
       if trimmed.hasPrefix("#EXT-X-STREAM-INF:") {
         expectingVariant = true
@@ -76,6 +83,32 @@ enum ChophimHlsManifestRewriter {
       }
 
       output.append(line)
+    }
+
+    // RFC 8216 requires EXT-X-TARGETDURATION to be at least the rounded
+    // duration of every segment. Loadvid sometimes emits one segment slightly
+    // longer than the advertised target; AVFoundation is stricter than hls.js
+    // and stalls on such playlists, so raise the target instead of rejecting.
+    let requiredTarget = Int(ceil(maxDuration))
+    if requiredTarget > 0 {
+      let targetPrefix = "#EXT-X-TARGETDURATION:"
+      if let index = output.firstIndex(where: {
+        $0.trimmingCharacters(in: .whitespaces).hasPrefix(targetPrefix)
+      }) {
+        let existing = Int(
+          output[index]
+            .trimmingCharacters(in: .whitespaces)
+            .dropFirst(targetPrefix.count)
+        ) ?? 0
+        if existing < requiredTarget {
+          output[index] = "\(targetPrefix)\(requiredTarget)"
+        }
+      } else {
+        let insertAt = output.firstIndex(where: {
+          $0.trimmingCharacters(in: .whitespaces).hasPrefix("#EXTM3U")
+        }).map { $0 + 1 } ?? 0
+        output.insert("\(targetPrefix)\(requiredTarget)", at: insertAt)
+      }
     }
 
     return output.joined(separator: "\n")

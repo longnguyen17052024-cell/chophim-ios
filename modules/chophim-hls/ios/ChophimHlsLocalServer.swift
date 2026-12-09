@@ -15,6 +15,18 @@ final class ChophimHlsLocalServer {
   private var boundPort: UInt16?
   private var sessions: [String: [String: String]] = [:]
   private var seededManifests: [String: SeededManifest] = [:]
+  // Cleaned media segments keyed by their upstream URL. Segments are fetched
+  // whole so the PNG footer can be removed before any Range slicing; caching a
+  // few of them keeps HEAD/GET/Range responses consistent and avoids fetching
+  // the same object twice while the player buffers.
+  private var segmentCache: [String: Data] = [:]
+  private var segmentOrder: [String] = []
+  private static let segmentCacheLimit = 8
+  // Sessions whose media playlist addresses pieces of a larger file with
+  // EXT-X-BYTERANGE (Chophim). Those `.png` objects have a PNG prefix and must
+  // keep the byte-range pass-through path; only non-byte-range playlists
+  // (Hentaizet) serve one whole `.png` per segment with a PNG footer.
+  private var byteRangeSessions: Set<String> = []
 
   private struct SeededManifest {
     let text: String
@@ -59,8 +71,29 @@ final class ChophimHlsLocalServer {
     }
     stateLock.lock()
     recentRequests.append(line)
-    if recentRequests.count > 8 {
-      recentRequests.removeFirst(recentRequests.count - 8)
+    if recentRequests.count > 12 {
+      recentRequests.removeFirst(recentRequests.count - 12)
+    }
+    stateLock.unlock()
+  }
+
+  /// Record what AVPlayer asked the loopback server for. Upstream status alone
+  /// can't tell a rejected playlist apart from a demuxer that keeps requesting
+  /// byte ranges, so keep the client side of the request visible as well.
+  private func recordRequest(
+    method: String,
+    kind: String,
+    range: String?,
+    url: URL
+  ) {
+    var line = "→ \(method) \(kind) \(url.lastPathComponent)"
+    if let range {
+      line += " range=\(range)"
+    }
+    stateLock.lock()
+    recentRequests.append(line)
+    if recentRequests.count > 12 {
+      recentRequests.removeFirst(recentRequests.count - 12)
     }
     stateLock.unlock()
   }
@@ -155,7 +188,25 @@ final class ChophimHlsLocalServer {
     stateLock.lock()
     sessions.removeValue(forKey: identifier)
     seededManifests.removeValue(forKey: identifier)
+    byteRangeSessions.remove(identifier)
     stateLock.unlock()
+  }
+
+  private func markByteRanges(_ manifest: String, session: String) {
+    let usesByteRanges = manifest.range(of: "#EXT-X-BYTERANGE", options: .caseInsensitive) != nil
+    stateLock.lock()
+    if usesByteRanges {
+      byteRangeSessions.insert(session)
+    } else {
+      byteRangeSessions.remove(session)
+    }
+    stateLock.unlock()
+  }
+
+  private func usesByteRanges(session: String) -> Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return byteRangeSessions.contains(session)
   }
 
   /// Register a manifest that was resolved outside the player (for example a
@@ -315,6 +366,7 @@ final class ChophimHlsLocalServer {
 
     let kind = queryItems.first(where: { $0.name == "k" })?.value ?? "asset"
     let range = request.headers["range"]
+    recordRequest(method: request.method, kind: kind, range: range, url: originalURL)
 
     if kind == "manifest", let seeded = seededManifest(for: sessionIdentifier) {
       serveSeededManifest(
@@ -338,7 +390,8 @@ final class ChophimHlsLocalServer {
         originalURL: originalURL,
         kind: kind,
         headers: headers,
-        range: range
+        range: range,
+        session: sessionIdentifier
       )
     }
   }
@@ -356,6 +409,7 @@ final class ChophimHlsLocalServer {
     manifest: SeededManifest,
     session: String
   ) {
+    markByteRanges(manifest.text, session: session)
     let rewritten = ChophimHlsManifestRewriter.rewrite(
       manifest.text,
       baseURL: manifest.baseURL,
@@ -431,6 +485,7 @@ final class ChophimHlsLocalServer {
           payload = body
         } else if let text = String(data: body, encoding: .utf8),
                   text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#EXTM3U") {
+          self.markByteRanges(text, session: session)
           payload = Data(
             ChophimHlsManifestRewriter.rewrite(
               text,
@@ -479,8 +534,29 @@ final class ChophimHlsLocalServer {
     originalURL: URL,
     kind: String,
     headers: [String: String],
-    range: String?
+    range: String?,
+    session: String
   ) {
+    // Segments may be PNG-labeled MPEG-TS with a footer after the last packet.
+    // Always fetch the whole object, strip the footer, and only then apply the
+    // client Range so HEAD, GET and ranged GET all describe the same bytes.
+    // Only `.png` objects carry this footer; `.ts`/`.m4s` keep the byte-range
+    // pass-through path below so fMP4 byte-range playlists are unaffected.
+    // Playlists that use EXT-X-BYTERANGE (Chophim) address slices of one larger
+    // `.png`, so they must never take this whole-object path.
+    if kind == "segment",
+       originalURL.pathExtension.lowercased() == "png",
+       !usesByteRanges(session: session) {
+      serveSegment(
+        connection: connection,
+        method: method,
+        originalURL: originalURL,
+        headers: headers,
+        range: range
+      )
+      return
+    }
+
     if method == "HEAD" {
       fetchHead(
         connection: connection,
@@ -634,6 +710,187 @@ final class ChophimHlsLocalServer {
         )
       }
     }.resume()
+  }
+
+  // MARK: - Segments
+
+  /// Serve a media segment from the cache, or fetch the whole upstream object,
+  /// strip the PNG footer and cache the TS payload. `Range` is applied to the
+  /// cleaned bytes so a ranged response can never include the footer.
+  private func serveSegment(
+    connection: NWConnection,
+    method: String,
+    originalURL: URL,
+    headers: [String: String],
+    range: String?
+  ) {
+    if let cached = cachedSegment(originalURL) {
+      respondSegment(
+        connection: connection,
+        method: method,
+        originalURL: originalURL,
+        range: range,
+        payload: cached
+      )
+      return
+    }
+
+    performDataRequest(
+      url: originalURL,
+      method: "GET",
+      headers: headers,
+      range: nil,
+      allowHeaderFallback: true
+    ) { [weak self] data, response, error in
+      guard let self else {
+        return
+      }
+      self.queue.async {
+        if let error {
+          self.sendError(
+            connection: connection,
+            method: method,
+            status: 502,
+            message: "Không tải được tài nguyên: \(error.localizedDescription)"
+          )
+          return
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+          self.sendError(
+            connection: connection,
+            method: method,
+            status: 502,
+            message: "Phản hồi không hợp lệ."
+          )
+          return
+        }
+
+        guard (200...299).contains(httpResponse.statusCode) else {
+          let snippet = String(data: (data ?? Data()).prefix(160), encoding: .utf8)?
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+          self.sendError(
+            connection: connection,
+            method: method,
+            status: 502,
+            message: "Tài nguyên trả về HTTP \(httpResponse.statusCode). \(snippet)"
+          )
+          return
+        }
+
+        var payload = data ?? Data()
+        let (cleaned, dropped) = Self.stripTSTrailer(
+          kind: "segment",
+          status: httpResponse.statusCode,
+          payload: payload
+        )
+        if dropped > 0 {
+          payload = cleaned
+          self.record(
+            method: "GET",
+            status: httpResponse.statusCode,
+            url: originalURL,
+            error: nil,
+            note: "cắt \(dropped)B đuôi PNG thừa (còn \(payload.count)B TS)"
+          )
+        }
+        self.storeSegment(payload, for: originalURL)
+
+        self.respondSegment(
+          connection: connection,
+          method: method,
+          originalURL: originalURL,
+          range: range,
+          payload: payload
+        )
+      }
+    }.resume()
+  }
+
+  private func cachedSegment(_ url: URL) -> Data? {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return segmentCache[url.absoluteString]
+  }
+
+  private func storeSegment(_ data: Data, for url: URL) {
+    let key = url.absoluteString
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    if segmentCache[key] == nil {
+      segmentOrder.append(key)
+    }
+    segmentCache[key] = data
+    while segmentOrder.count > Self.segmentCacheLimit {
+      let evicted = segmentOrder.removeFirst()
+      segmentCache.removeValue(forKey: evicted)
+    }
+  }
+
+  private func respondSegment(
+    connection: NWConnection,
+    method: String,
+    originalURL: URL,
+    range: String?,
+    payload: Data
+  ) {
+    var status = 200
+    var contentRange: String? = nil
+    var body = payload
+
+    if method != "HEAD", let range, let parsedRange = parseRange(range) {
+      guard parsedRange.start < Int64(payload.count) else {
+        send(
+          connection: connection,
+          method: method,
+          status: 416,
+          headers: [
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Range": "bytes */\(payload.count)",
+            "Cache-Control": "no-store"
+          ],
+          contentLength: 0,
+          body: Data()
+        )
+        return
+      }
+
+      let start = Int(parsedRange.start)
+      let requestedEnd = parsedRange.end ?? Int64(payload.count - 1)
+      let end = Int(
+        min(
+          max(requestedEnd, Int64(start)),
+          Int64(payload.count - 1)
+        )
+      )
+      body = payload.subdata(in: start..<(end + 1))
+      status = 206
+      contentRange = "bytes \(start)-\(end)/\(payload.count)"
+    }
+
+    var responseHeaders = baseResponseHeaders(
+      kind: "segment",
+      url: originalURL,
+      data: payload,
+      response: nil
+    )
+    if let contentRange {
+      responseHeaders["Content-Range"] = contentRange
+    }
+
+    // A HEAD response still reports the cleaned full length so it matches the
+    // bytes a following GET will deliver (the raw upstream length includes the
+    // PNG footer).
+    let contentLength = method == "HEAD" ? Int64(payload.count) : Int64(body.count)
+    send(
+      connection: connection,
+      method: method,
+      status: status,
+      headers: responseHeaders,
+      contentLength: contentLength,
+      body: method == "HEAD" ? nil : body
+    )
   }
 
   private func fetchHead(
@@ -1089,9 +1346,14 @@ final class ChophimHlsLocalServer {
       payload.append(body)
     }
 
-    connection.send(content: payload, completion: .contentProcessed { _ in
-      connection.cancel()
-    })
+    connection.send(
+      content: payload,
+      contentContext: .finalMessage,
+      isComplete: true,
+      completion: .contentProcessed { _ in
+        connection.cancel()
+      }
+    )
   }
 
   private func reason(for status: Int) -> String {
